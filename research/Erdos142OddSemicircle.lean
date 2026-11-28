@@ -997,6 +997,231 @@ theorem triple_hits_iff {N : ℕ} (hN : 0 < N) {a b c : ZMod N}
       rw [hEq]
       exact (equally_spaced_hits_iff t ((3*t)/2) ht a).mpr (by omega)
 
+/-! ## All progressions with distinct terms -/
+
+/-- Require a hit for every step whose additive order is at least the length. -/
+def HitsProper (N length : ℕ) (H : Set (ZMod N)) : Prop :=
+  ∀ a d : ZMod N, length ≤ addOrderOf d →
+    ∃ i : ℕ, i < length ∧ a + (i : ZMod N)*d ∈ H
+
+/-- The additive-order criterion is equivalent to distinctness of the displayed terms. -/
+theorem proper_iff_distinct {N : ℕ} [NeZero N] (length : ℕ) (a d : ZMod N) :
+    length ≤ addOrderOf d ↔ Function.Injective
+      (fun i : Fin length => a + (i.val : ZMod N)*d) := by
+  constructor
+  · intro h i j he
+    apply Fin.ext
+    have he' : (i.val : ZMod N)*d = (j.val : ZMod N)*d := add_left_cancel he
+    simp only [← nsmul_eq_mul] at he'
+    have hm := nsmul_eq_nsmul_iff_modEq.mp he'
+    change i.val % addOrderOf d = j.val % addOrderOf d at hm
+    rwa [Nat.mod_eq_of_lt (i.isLt.trans_le h), Nat.mod_eq_of_lt (j.isLt.trans_le h)] at hm
+  · intro h
+    by_contra! he
+    let i : Fin length := ⟨addOrderOf d, he⟩
+    let j : Fin length := ⟨0, (Nat.zero_le _).trans_lt he⟩
+    have hij : a + (i.val : ZMod N)*d = a + (j.val : ZMod N)*d := by
+      dsimp [i,j]
+      simp only [← nsmul_eq_mul, addOrderOf_nsmul_eq_zero, zero_nsmul]
+    have hz : addOrderOf d = 0 := congrArg Fin.val (h hij)
+    exact (addOrderOf_pos d).ne' hz
+
+private lemma step_order {N : ℕ} [NeZero N] (d : ZMod N) :
+    addOrderOf d = N / N.gcd d.val := by
+  simpa only [ZMod.natCast_zmod_val] using ZMod.addOrderOf_coe d.val (NeZero.ne N)
+
+private lemma unit_step_order {N : ℕ} [NeZero N] {d : ZMod N} (hu : IsUnit d) :
+    addOrderOf d = N := by
+  have hco : d.val.Coprime N :=
+    (ZMod.isUnit_iff_coprime d.val N).mp ((ZMod.natCast_zmod_val d).symm ▸ hu)
+  rw [step_order, Nat.gcd_comm, hco.gcd_eq_one, Nat.div_one]
+
+private lemma hitsProper_to_units {N length : ℕ} [NeZero N] {H : Set (ZMod N)}
+    (h : HitsProper N length H) (hl : length ≤ N) : Hits N length H := by
+  intro u a
+  apply h a (u : ZMod N)
+  rwa [unit_step_order u.isUnit]
+
+private lemma half_step_gcd {N : ℕ} [NeZero N] (hN : 4 ≤ N) {d : ZMod N}
+    (h : N/2 ≤ addOrderOf d) : N.gcd d.val = 1 ∨ N.gcd d.val = 2 := by
+  let g := N.gcd d.val
+  have hp : 0 < g := Nat.gcd_pos_of_pos_left _ (by omega)
+  have hg : g ∣ N := Nat.gcd_dvd_left _ _
+  have he : g * (N/g) = N := (Nat.mul_comm _ _).trans (Nat.div_mul_cancel hg)
+  have h' : N/2 ≤ N/g := step_order d ▸ h
+  have hb : g ≤ 2 := by
+    by_contra! hn
+    have := Nat.mul_le_mul (show 3 ≤ g by omega) h'
+    omega
+  have hf : g = 1 ∨ g = 2 := by omega
+  exact hf
+
+/-- For odd modulus, every half-length proper progression already has a
+unit step, apart from singleton progressions at modulus three. -/
+theorem hitsProper_odd_half_iff {N : ℕ} (hN : 3 ≤ N) (hOdd : Odd N)
+    (H : Set (ZMod N)) : HitsProper N (N/2) H ↔ HitsHalf N H := by
+  let _ : NeZero N := ⟨by omega⟩
+  refine ⟨fun h => hitsProper_to_units h (by omega), ?_⟩
+  intro h a d hd
+  by_cases hthree : N=3
+  · subst N
+    obtain ⟨i, hi, hm⟩ := h 1 a
+    have hzero : i=0 := by omega
+    subst i
+    exact ⟨0, by decide, by simpa only [Nat.cast_zero, zero_mul, add_zero] using hm⟩
+  · have hg : N.gcd d.val = 1 := by
+      rcases half_step_gcd (by omega : 4 ≤ N) hd with h | h
+      · exact h
+      · have hTwo : 2 ∣ N := h ▸ Nat.gcd_dvd_left N d.val
+        have hOddMod := Nat.odd_iff.mp hOdd
+        obtain ⟨t, ht⟩ := hTwo
+        omega
+    have hu : IsUnit d := by
+      have hc : d.val.Coprime N := by rw [Nat.Coprime, Nat.gcd_comm, hg]
+      rw [← ZMod.natCast_zmod_val d]
+      exact (ZMod.isUnit_iff_coprime _ _).mpr hc
+    obtain ⟨u, hu⟩ := hu
+    rw [← hu]
+    exact h u a
+
+/-- The set contains at least one representative from each parity class. -/
+def BothParities (L : ℕ) (H : Set (ZMod (2*L))) : Prop :=
+  (∃ x ∈ H, x.val%2 = 0) ∧ (∃ x ∈ H, x.val%2 = 1)
+
+private lemma add_even_preserves_parity {L : ℕ} [NeZero (2*L)] (a : ZMod (2*L))
+    {d : ℕ} (hd : d%2 = 0) : (a + (d : ZMod (2*L))).val%2 = a.val%2 := by
+  have hcast : a + (d : ZMod (2*L)) = (↑(a.val+d) : ZMod (2*L)) := by
+    rw [Nat.cast_add, ZMod.natCast_zmod_val]
+  rw [hcast, ZMod.val_natCast, Nat.mod_mod_of_dvd _ (dvd_mul_right 2 L)]
+  omega
+
+private lemma step_two_order {L : ℕ} (hL : 2 ≤ L) :
+    addOrderOf (2 : ZMod (2*L)) = L := by
+  let _ : NeZero (2*L) := ⟨by omega⟩
+  have hlt : 2 < 2*L := by omega
+  have hval : (2 : ZMod (2*L)).val = 2 := ZMod.val_natCast_of_lt hlt
+  rw [step_order, hval, Nat.gcd_eq_right (dvd_mul_right 2 L)]
+  omega
+
+private lemma hits_step_two_meets_parities {L : ℕ} (hL : 2 ≤ L) {H : Set (ZMod (2*L))}
+    (h : HitsProper (2*L) L H) : BothParities L H := by
+  let _ : NeZero (2*L) := ⟨by omega⟩
+  have hh (a : ZMod (2*L)) : ∃ x ∈ H, x.val%2 = a.val%2 := by
+    obtain ⟨i, _, hi⟩ := h a 2 (step_two_order hL).ge
+    have he : (i : ZMod (2*L))*2 = (↑(2*i) : ZMod (2*L)) := by
+      rw [Nat.cast_mul, Nat.cast_ofNat]
+      exact mul_comm _ _
+    rw [he] at hi
+    exact ⟨_, hi, add_even_preserves_parity a (by omega)⟩
+  refine ⟨?_, ?_⟩
+  · simpa only [ZMod.val_zero, Nat.zero_mod] using hh 0
+  · have hv : (1 : ZMod (2*L)).val = 1 := ZMod.val_one'' (by omega)
+    have he := hh 1
+    rw [hv] at he
+    exact he
+
+private lemma gcd_two_step_hits_of_parity {L : ℕ} (hL : 2 ≤ L) {d a b : ZMod (2*L)}
+    (hg : (2*L).gcd d.val = 2) (hp : b.val%2 = a.val%2) :
+    ∃ i : ℕ, i < L ∧ a + (i : ZMod (2*L))*d = b := by
+  let _ : NeZero L := ⟨by omega⟩
+  let _ : NeZero (2*L) := ⟨by omega⟩
+  have hdvd : 2 ∣ d.val := by
+    have he := Nat.gcd_dvd_right (2*L) d.val
+    rwa [hg] at he
+  obtain ⟨s, hs⟩ := hdvd
+  have hsd : doubleEmbed L (s : ZMod L) = d := by
+    rw [doubleEmbed_twice, ← hs, ZMod.natCast_zmod_val]
+  have hsc : s.Coprime L := by
+    rw [hs, Nat.gcd_mul_left] at hg
+    rw [Nat.Coprime, Nat.gcd_comm]
+    omega
+  obtain ⟨z, hz⟩ := even_in_doubleEmbed ((sub_parity_eq_zero a b).mpr hp)
+  let v := ZMod.unitOfCoprime s hsc
+  let j := (z * (↑(v⁻¹) : ZMod L)).val
+  have hj : j < L := ZMod.val_lt _
+  have hsolve : (j : ZMod L)*(s : ZMod L) = z := by
+    dsimp only [j]
+    rw [ZMod.natCast_zmod_val, ← ZMod.coe_unitOfCoprime s hsc]
+    change z * (↑(v⁻¹) : ZMod L) * (v : ZMod L) = z
+    rw [mul_assoc, v.inv_mul, mul_one]
+  have hmap : doubleEmbed L ((j : ZMod L)*(s : ZMod L)) = (j : ZMod (2*L))*d := by
+    rw [← nsmul_eq_mul, map_nsmul, hsd, nsmul_eq_mul]
+  refine ⟨j, hj, ?_⟩
+  rw [← hmap, hsolve, hz]
+  ring
+
+/-- At even modulus only two proper half-length progression types occur.
+The nonunit ones are precisely the two parity classes. -/
+theorem hitsProper_even_half_iff {L : ℕ} (hL : 2 ≤ L) (H : Set (ZMod (2*L))) :
+    HitsProper (2*L) L H ↔ HitsHalf (2*L) H ∧ BothParities L H := by
+  let _ : NeZero (2*L) := ⟨by omega⟩
+  constructor
+  · intro h
+    have ht := hitsProper_to_units h (show L ≤ 2*L by omega)
+    exact ⟨by simpa only [HitsHalf, show (2*L)/2=L by omega] using ht,
+      hits_step_two_meets_parities hL h⟩
+  · rintro ⟨hHit, hP⟩ a d hd
+    have hd' : (2*L)/2 ≤ addOrderOf d := by omega
+    rcases half_step_gcd (by omega : 4 ≤ 2*L) hd' with h | h
+    · have hu : IsUnit d := by
+        have hc : d.val.Coprime (2*L) := by rw [Nat.Coprime, Nat.gcd_comm, h]
+        rw [← ZMod.natCast_zmod_val d]
+        exact (ZMod.isUnit_iff_coprime _ _).mpr hc
+      obtain ⟨u, hu⟩ := hu
+      obtain ⟨i, hi, hm⟩ := hHit u a
+      exact ⟨i, by omega, hu ▸ hm⟩
+    · have hchoose : ∃ b ∈ H, b.val%2 = a.val%2 := by
+        by_cases he : a.val%2=0
+        · exact he.symm ▸ hP.1
+        · have ho : a.val%2=1 := by omega
+          exact ho.symm ▸ hP.2
+      obtain ⟨b, hb, hp⟩ := hchoose
+      obtain ⟨i, hi, he⟩ := gcd_two_step_hits_of_parity hL h hp
+      exact ⟨i, hi, he.symm ▸ hb⟩
+
+/-- With nonunit steps included, an even-modulus three-site hitting set
+must contain an antipodal pair and meet both parity classes. -/
+theorem even_triple_hitsProper_iff {L : ℕ} (hL : 2 ≤ L) {a b c : ZMod (2*L)}
+    (hab : a ≠ b) (hac : a ≠ c) (hbc : b ≠ c) :
+    HitsProper (2*L) L {a,b,c} ↔
+      (b = a+(L : ZMod (2*L)) ∨ c = a+(L : ZMod (2*L)) ∨ c = b+(L : ZMod (2*L))) ∧
+        BothParities L {a,b,c} := by
+  let _ : NeZero (2*L) := ⟨by omega⟩
+  have hEven : Even (2*L) := ⟨L, by omega⟩
+  have hhalf : (2*L)/2=L := by omega
+  rw [hitsProper_even_half_iff hL]
+  constructor
+  · rintro ⟨hHit, hP⟩
+    have ht := (triple_hits_iff (by omega : 0 < 2*L) hab hac hbc).mp hHit
+    rw [hhalf] at ht
+    rcases ht with ⟨_, h⟩ | ⟨t, _, hNt, hSet⟩
+    · exact ⟨h, hP⟩
+    · exfalso
+      have ht : t%2=0 := by omega
+      have hAll (x : ZMod (2*L)) (hx : x ∈ ({a,b,c} : Set _)) : x.val%2 = a.val%2 := by
+        rw [hSet] at hx
+        simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hx
+        rcases hx with rfl | rfl | rfl
+        · rfl
+        · exact add_even_preserves_parity a ht
+        · exact add_even_preserves_parity a (by omega)
+      obtain ⟨⟨x, hx, hx0⟩, ⟨y, hy, hy1⟩⟩ := hP
+      have hX := hAll x hx
+      have hY := hAll y hy
+      omega
+  · rintro ⟨h, hP⟩
+    refine ⟨(triple_hits_iff (by omega : 0 < 2*L) hab hac hbc).mpr (Or.inl ⟨hEven, ?_⟩), hP⟩
+    rwa [hhalf]
+
+/-- For odd modulus, three sites hit every proper half-length progression
+exactly when they are equally spaced. -/
+theorem odd_triple_hitsProper_iff {N : ℕ} (hN : 3 ≤ N) (hOdd : Odd N)
+    {a b c : ZMod N} (hab : a ≠ b) (hac : a ≠ c) (hbc : b ≠ c) :
+    HitsProper N (N/2) {a,b,c} ↔
+      ∃ t : ℕ, 0 < t ∧ N = 3*t ∧
+        ({a,b,c} : Set (ZMod N)) = {a,a+(t : ZMod N),a+(↑(2*t) : ZMod N)} :=
+  (hitsProper_odd_half_iff hN hOdd _).trans (odd_triple_hits_iff hOdd hab hac hbc)
+
 #print axioms odd_triple_equally_spaced
 #print axioms equally_spaced_hits_iff
 #print axioms odd_triple_hits_iff
@@ -1006,5 +1231,10 @@ theorem triple_hits_iff {N : ℕ} (hN : 0 < N) {a b c : ZMod N}
 #print axioms odd_half_mixed_forces_antipodes
 #print axioms normalized_eq_spaced
 #print axioms triple_hits_iff
+#print axioms proper_iff_distinct
+#print axioms hitsProper_odd_half_iff
+#print axioms hitsProper_even_half_iff
+#print axioms even_triple_hitsProper_iff
+#print axioms odd_triple_hitsProper_iff
 
 end Erdos142OddSemicircle
