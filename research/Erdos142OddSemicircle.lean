@@ -1,5 +1,7 @@
 import Mathlib.Data.ZMod.Basic
+import Mathlib.Data.ZMod.Units
 import Mathlib.Data.Finset.Card
+import Mathlib.Algebra.GroupWithZero.Units.Fintype
 import Mathlib.Tactic.Ring
 
 /-!
@@ -1416,6 +1418,185 @@ theorem oddMinimum_three_attained {N : ℕ} (hN : 3 ≤ N) (hOdd : Odd N) (h3 : 
     simpa only [Finset.coe_insert, Finset.coe_singleton, zero_add, HitsHalf] using hh
   · exact Finset.card_eq_three.mpr ⟨0,(t : ZMod (3*t)),(↑(2*t) : ZMod (3*t)),h01,h02,h12,rfl⟩
 
+/-! ## Dilating hitting sets inside a cyclic group -/
+
+/-- Multiplication by t maps ZMod m into the subgroup of multiples of t in ZMod (m*t). -/
+def dilate (m t : ℕ) : ZMod m →+ ZMod (m*t) :=
+  ZMod.lift m ⟨zmultiplesHom _ (t : ZMod (m*t)), by
+    change (m : ℤ) • (t : ZMod (m*t)) = 0
+    rw [zsmul_eq_mul, Int.cast_natCast, ← Nat.cast_mul, ZMod.natCast_self]⟩
+
+private lemma dilate_intCast (m t : ℕ) (x : ℤ) :
+    dilate m t (x : ZMod m) = (x : ZMod (m*t))*(t : ZMod (m*t)) := by
+  simp [dilate, zsmul_eq_mul]
+
+theorem dilate_injective (m : ℕ) {t : ℕ} (ht : 0 < t) : Function.Injective (dilate m t) := by
+  apply (ZMod.lift_injective (n := m)).mpr
+  intro x hx
+  change x • (t : ZMod (m*t)) = 0 at hx
+  have he : (↑(x*(t : ℤ)) : ZMod (m*t)) = 0 := by
+    rw [Int.cast_mul, Int.cast_natCast]
+    rwa [zsmul_eq_mul] at hx
+  obtain ⟨q,hq⟩ := (ZMod.intCast_zmod_eq_zero_iff_dvd (x*(t : ℤ)) (m*t)).mp he
+  have htn : (t : ℤ) ≠ 0 := by exact_mod_cast ht.ne'
+  have hd : (m : ℤ) ∣ x := by
+    refine ⟨q,mul_right_cancel₀ htn ?_⟩
+    rw [Nat.cast_mul] at hq
+    calc
+      _ = (↑m * ↑t) * q := hq
+      _ = _ := by ring
+  exact (ZMod.intCast_zmod_eq_zero_iff_dvd x m).mpr hd
+
+private lemma dilate_of_zero_projection (m t : ℕ) {x : ZMod (m*t)}
+    (hx : (ZMod.castHom (dvd_mul_left t m) (ZMod t)) x = 0) :
+    ∃ y : ZMod m, dilate m t y = x := by
+  obtain ⟨z,rfl⟩ := ZMod.intCast_surjective x
+  have hz : (z : ZMod t) = 0 := by simpa only [map_intCast] using hx
+  obtain ⟨q,hq⟩ := (ZMod.intCast_zmod_eq_zero_iff_dvd z t).mp hz
+  refine ⟨(q : ZMod m),?_⟩
+  calc
+    _ = (q : ZMod (m*t))*(t : ZMod (m*t)) := dilate_intCast m t q
+    _ = (t : ZMod (m*t))*(q : ZMod (m*t)) := mul_comm _ _
+    _ = (↑((t : ℤ)*q) : ZMod (m*t)) := by rw [Int.cast_mul, Int.cast_natCast]
+    _ = _ := congrArg (fun v : ℤ => (v : ZMod (m*t))) hq.symm
+
+private lemma dilate_reduce_modulus (m t : ℕ) (x : ZMod (m*t)) :
+    dilate m t ((ZMod.castHom (dvd_mul_right m t) (ZMod m)) x) =
+      x * (t : ZMod (m*t)) := by
+  obtain ⟨z,rfl⟩ := ZMod.intCast_surjective x
+  rw [map_intCast, dilate_intCast]
+
+/-- An invertible-step progression of length t*k contains k successive
+visits to the subgroup of multiples of t. After rescaling these visits
+form an invertible-step progression in ZMod m. -/
+theorem hits_dilate {m t k : ℕ} (ht : 0 < t) {H : Set (ZMod m)}
+    (h : Hits m k H) : Hits (m*t) (t*k) (dilate m t '' H) := by
+  let _ : NeZero t := ⟨ht.ne'⟩
+  intro u a
+  let πt := ZMod.castHom (dvd_mul_left t m) (ZMod t)
+  let ut := Units.map πt.toMonoidHom u
+  let r := (-(πt a) * (↑(ut⁻¹) : ZMod t)).val
+  have hr : r < t := ZMod.val_lt _
+  let b := a+(r : ZMod (m*t))*(u : ZMod (m*t))
+  have hb : πt b = 0 := by
+    dsimp only [b]
+    rw [map_add, map_mul, map_natCast]
+    change πt a+(r : ZMod t)*(ut : ZMod t) = 0
+    have hr' : (r : ZMod t) = -(πt a)*(↑(ut⁻¹) : ZMod t) := ZMod.natCast_zmod_val _
+    rw [hr', mul_assoc, ut.inv_mul, mul_one, add_neg_cancel]
+  obtain ⟨x,hx⟩ := dilate_of_zero_projection m t hb
+  let πm := ZMod.castHom (dvd_mul_right m t) (ZMod m)
+  let v := Units.map πm.toMonoidHom u
+  obtain ⟨i,hi,hH⟩ := h v x
+  have hv : dilate m t (v : ZMod m) = (u : ZMod (m*t))*(t : ZMod (m*t)) :=
+    dilate_reduce_modulus m t _
+  refine ⟨r+t*i, ?_, x + (i : ZMod m)*(v : ZMod m), hH, ?_⟩
+  · calc
+      _ < t*(i+1) := by rw [Nat.mul_succ]; omega
+      _ ≤ t*k := Nat.mul_le_mul_left _ (by omega)
+  · calc
+      _ = dilate m t x + (i : ZMod (m*t))*dilate m t (v : ZMod m) := by
+        rw [map_add, ← nsmul_eq_mul, map_nsmul, nsmul_eq_mul]
+      _ = a+(↑(r+t*i) : ZMod (m*t))*(u : ZMod (m*t)) := by
+        rw [hx,hv,Nat.cast_add,Nat.cast_mul]
+        dsimp only [b]
+        ring
+
+/-- At lengths divisible by t, the dilation criterion is an equivalence. -/
+theorem hits_dilate_iff {m t k : ℕ} (hm : 0 < m) (ht : 0 < t) (H : Set (ZMod m)) :
+    Hits (m*t) (t*k) (dilate m t '' H) ↔ Hits m k H := by
+  let _ : NeZero (m*t) := ⟨(Nat.mul_pos hm ht).ne'⟩
+  refine ⟨?_, hits_dilate ht⟩
+  intro h v a
+  obtain ⟨u,hu⟩ := ZMod.unitsMap_surjective (dvd_mul_right m t) v
+  let πt := ZMod.castHom (dvd_mul_left t m) (ZMod t)
+  have hπ (x : ZMod m) : πt (dilate m t x) = 0 := by
+    obtain ⟨z,rfl⟩ := ZMod.intCast_surjective x
+    rw [dilate_intCast, map_mul, map_natCast, ZMod.natCast_self, mul_zero]
+  obtain ⟨i,hi,y,hy,he⟩ := h u (dilate m t a)
+  have hImg := congrArg πt he
+  rw [hπ, map_add, hπ,map_mul,map_natCast,zero_add] at hImg
+  have hup : IsUnit (πt (u : ZMod (m*t))) := (Units.map πt.toMonoidHom u).isUnit
+  have hzero : (i : ZMod t) = 0 := hup.mul_left_inj.mp (by rw [zero_mul]; exact hImg.symm)
+  obtain ⟨j,hj⟩ := (ZMod.natCast_eq_zero_iff i t).mp hzero
+  have hjlt : j < k := by
+    by_contra! he
+    have hh := Nat.mul_le_mul_left t he
+    omega
+  have huv : dilate m t (v : ZMod m) = (u : ZMod (m*t))*(t : ZMod (m*t)) := by
+    have hco := congrArg (fun q : (ZMod m)ˣ => (q : ZMod m)) hu
+    change (ZMod.castHom (dvd_mul_right m t) (ZMod m)) (u : ZMod (m*t)) = _ at hco
+    rw [← hco]
+    exact dilate_reduce_modulus m t _
+  have hresult : dilate m t (a+(j : ZMod m)*(v : ZMod m)) = dilate m t y := by
+    calc
+      _ = dilate m t a + (j : ZMod (m*t))*dilate m t (v : ZMod m) := by
+        rw [map_add, ← nsmul_eq_mul, map_nsmul, nsmul_eq_mul]
+      _ = dilate m t a + (i : ZMod (m*t))*(u : ZMod (m*t)) := by
+        rw [huv,hj,Nat.cast_mul]
+        ring
+      _ = _ := he.symm
+  exact ⟨j,hjlt,(dilate_injective m ht hresult).symm ▸ hy⟩
+
+private def hittingFive : Finset (ZMod 5) := {0,1,2,3}
+
+private def hittingSeven : Finset (ZMod 7) := {0,1,2,4}
+
+private lemma hittingFive_card : hittingFive.card = 4 := by decide
+
+private lemma hittingSeven_card : hittingSeven.card = 4 := by decide
+
+private lemma hittingFive_valid : Hits 5 2 (hittingFive : Set _) := by
+  have hc : ∀ (u : (ZMod 5)ˣ) (a : ZMod 5), ∃ i : Fin 2,
+      a+(i.val : ZMod 5)*(u : ZMod 5) ∈ hittingFive := by decide
+  intro u a
+  obtain ⟨i,hi⟩ := hc u a
+  exact ⟨i.val,i.isLt,hi⟩
+
+private lemma hittingSeven_valid : Hits 7 3 (hittingSeven : Set _) := by
+  have hc : ∀ (u : (ZMod 7)ˣ) (a : ZMod 7), ∃ i : Fin 3,
+      a+(i.val : ZMod 7)*(u : ZMod 7) ∈ hittingSeven := by decide
+  intro u a
+  obtain ⟨i,hi⟩ := hc u a
+  exact ⟨i.val,i.isLt,hi⟩
+
+private lemma oddMinimum_four_lift {m t k : ℕ} (hN : 3 ≤ m*t) (hOdd : Odd (m*t))
+    (ht : 0 < t) (hlen : t*k ≤ (m*t)/2) {B : Finset (ZMod m)} (hcard : B.card=4)
+    (hB : Hits m k (B : Set _)) :
+    ∃ H : Finset (ZMod (m*t)), HitsProper (m*t) ((m*t)/2) (H : Set _) ∧ H.card=4 := by
+  classical
+  let H := B.image (dilate m t)
+  have hh := hits_dilate ht hB
+  have hH : HitsHalf (m*t) (H : Set _) := by
+    intro u a
+    obtain ⟨i,hi,hm⟩ := hh u a
+    refine ⟨i,hi.trans_le hlen,?_⟩
+    change a+(i : ZMod (m*t))*(u : ZMod (m*t)) ∈
+      (↑(B.image (dilate m t)) : Set (ZMod (m*t)))
+    rwa [Finset.coe_image]
+  refine ⟨H,(hitsProper_odd_half_iff hN hOdd _).mpr hH,?_⟩
+  exact (Finset.card_image_of_injective _ (dilate_injective m ht)).trans hcard
+
+/-- For odd modulus divisible by five or seven, four sites suffice. -/
+theorem oddMinimum_four_attained {N : ℕ} (hN : 3 ≤ N) (hOdd : Odd N)
+    (hd : 5 ∣ N ∨ 7 ∣ N) :
+    ∃ H : Finset (ZMod N), HitsProper N (N/2) (H : Set _) ∧ H.card=4 := by
+  rcases hd with hd | hd
+  · obtain ⟨t,ht⟩ := hd
+    subst N
+    exact oddMinimum_four_lift hN hOdd (by omega) (by omega) hittingFive_card hittingFive_valid
+  · obtain ⟨t,ht⟩ := hd
+    subst N
+    exact oddMinimum_four_lift hN hOdd (by omega) (by omega) hittingSeven_card hittingSeven_valid
+
+/-- Four is the exact minimum for odd multiples of five or seven that
+are not multiples of three. -/
+theorem oddMinimum_four_exact {N : ℕ} (hN : 3 ≤ N) (hOdd : Odd N) (h3 : ¬ 3 ∣ N)
+    (hd : 5 ∣ N ∨ 7 ∣ N) :
+    (∀ H : Finset (ZMod N), HitsProper N (N/2) (H : Set _) → 4 ≤ H.card) ∧
+      (∃ H : Finset (ZMod N), HitsProper N (N/2) (H : Set _) ∧ H.card=4) :=
+  ⟨fun _ h => (oddMinimum_lower hN hOdd h).2 h3, oddMinimum_four_attained hN hOdd hd⟩
+
 #print axioms odd_triple_equally_spaced
 #print axioms equally_spaced_hits_iff
 #print axioms odd_triple_hits_iff
@@ -1435,5 +1616,8 @@ theorem oddMinimum_three_attained {N : ℕ} (hN : 3 ≤ N) (hOdd : Odd N) (h3 : 
 #print axioms evenMinimum_exact
 #print axioms oddMinimum_lower
 #print axioms oddMinimum_three_attained
+#print axioms hits_dilate
+#print axioms hits_dilate_iff
+#print axioms oddMinimum_four_exact
 
 end Erdos142OddSemicircle
