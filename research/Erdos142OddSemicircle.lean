@@ -4,7 +4,7 @@ import Mathlib.Tactic.Ring
 /-!
 # Three-point cyclic hitting sets
 
-Formalization of parts of Left to Solve note #191605 by @dwilfand-sys,
+Formalization of the classification in Left to Solve note #191605 by @dwilfand-sys,
 which credits user1673563, Math Stack Exchange question 5088408, for the
 odd-modulus doubling argument. The even-modulus lemmas use a unit that
 flips odd sites and show how to descend on the subgroup of even residues.
@@ -546,11 +546,465 @@ theorem hits_half_descends {L : ℕ} (hL : 0 < L) {A : Set (ZMod L)}
       _ = _ := by rw [hji, Nat.cast_add, Nat.cast_one]; ring
   exact ⟨i, hi, (doubleEmbed_injective L hsame) ▸ hy⟩
 
+/-! ## Mixed parity when the half modulus is odd -/
+
+private lemma half_add_half (L : ℕ) : (L : ZMod (2*L)) + (L : ZMod (2*L)) = 0 := by
+  calc
+    _ = (L : ZMod (2*L)) * 2 := by ring
+    _ = _ := half_mul_two L
+
+private lemma doubleEmbed_val {L : ℕ} [NeZero L] [NeZero (2*L)] (x : ZMod L) :
+    (doubleEmbed L x).val = 2*x.val := by
+  have h : doubleEmbed L x = (↑(2*x.val) : ZMod (2*L)) := by
+    calc
+      _ = doubleEmbed L (x.val : ZMod L) := congrArg (doubleEmbed L) (ZMod.natCast_zmod_val x).symm
+      _ = (x.val : ZMod (2*L)) * 2 := doubleEmbed_natCast L x.val
+      _ = _ := by rw [Nat.cast_mul, Nat.cast_ofNat]; exact mul_comm _ _
+  have hx := x.val_lt
+  rw [h, ZMod.val_natCast_of_lt (by omega)]
+
+private lemma even_in_doubleEmbed {L : ℕ} [NeZero (2*L)] {x : ZMod (2*L)}
+    (h : x.val%2 = 0) : ∃ y : ZMod L, doubleEmbed L y = x := by
+  refine ⟨(↑(x.val/2) : ZMod L), ?_⟩
+  calc
+    _ = (↑(x.val/2) : ZMod (2*L)) * 2 := doubleEmbed_natCast L _
+    _ = (↑((x.val/2)*2) : ZMod (2*L)) := by rw [Nat.cast_mul, Nat.cast_ofNat]
+    _ = x := by rw [show (x.val/2)*2=x.val by omega, ZMod.natCast_zmod_val]
+
+private lemma gap_between_le_half {L : ℕ} [NeZero (2*L)] {b c : ZMod (2*L)}
+    (h : HitsHalf (2*L) {0,b,c}) : c.val - b.val ≤ L := by
+  have hh := gap_le_half (lo := b.val) (hi := c.val) h
+  suffices hgap : ∀ t : ℕ, b.val < t → t < c.val → (t : ZMod (2*L)) ∉ ({0,b,c} : Set _) by
+    have := hh hgap
+    omega
+  intro t hb hc ht
+  have hN := c.val_lt
+  have hj : (t : ZMod (2*L)).val = t := ZMod.val_natCast_of_lt (by omega)
+  simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at ht
+  rcases ht with ht | ht | ht
+  · have he := congrArg (fun x : ZMod (2*L) => x.val) ht
+    rw [hj, ZMod.val_zero] at he
+    omega
+  · have he := congrArg (fun x : ZMod (2*L) => x.val) ht
+    rw [hj] at he
+    omega
+  · have he := congrArg (fun x : ZMod (2*L) => x.val) ht
+    rw [hj] at he
+    omega
+
+private def mixed (L : ℕ) (B C : ZMod L) : Prop :=
+  HitsHalf (2*L) {0, doubleEmbed L B, doubleEmbed L C + (L : ZMod (2*L))}
+
+private lemma mixed_order {L : ℕ} [NeZero L] [NeZero (2*L)] {B C : ZMod L}
+    (hC : C ≠ 0) (h : mixed L B C) :
+    (2*B.val < L → C.val ≤ B.val) ∧ (L < 2*B.val → B.val ≤ C.val) := by
+  let b := doubleEmbed L B
+  let c := doubleEmbed L C + (L : ZMod (2*L))
+  have hH : HitsHalf (2*L) {0,b,c} := h
+  have hb : b.val = 2*B.val := doubleEmbed_val B
+  have hc : c.val = if 2*C.val < L then 2*C.val+L else 2*C.val-L := by
+    dsimp only [c]
+    rw [half_shift_val, doubleEmbed_val]
+  have hcv := C.val_lt
+  have hcpos : 0 < C.val := Nat.pos_of_ne_zero (fun he => hC ((ZMod.val_eq_zero _).mp he))
+  constructor
+  · intro hB
+    have hc' := (hit_opposite_halves hH).1 (show b.val < L by omega)
+    have hgap := gap_between_le_half hH
+    by_cases hh : 2*C.val < L
+    · rw [if_pos hh] at hc
+      omega
+    · rw [if_neg hh] at hc
+      omega
+  · intro hB
+    have hc' := (hit_opposite_halves hH).2 (show L < b.val by omega)
+    have hH' : HitsHalf (2*L) {0,c,b} := by rwa [Set.pair_comm c b]
+    have hgap := gap_between_le_half hH'
+    by_cases hh : 2*C.val < L
+    · rw [if_pos hh] at hc
+      omega
+    · rw [if_neg hh] at hc
+      omega
+
+private lemma odd_mul_half {L r : ℕ} (hr : Odd r) :
+    (r : ZMod (2*L)) * (L : ZMod (2*L)) = (L : ZMod (2*L)) := by
+  obtain ⟨t, ht⟩ := hr
+  have h : r=2*t+1 := by omega
+  rw [h, Nat.cast_add, Nat.cast_mul, Nat.cast_ofNat, Nat.cast_one, add_mul, one_mul]
+  have hz : (2 : ZMod (2*L)) * (t : ZMod (2*L)) * (L : ZMod (2*L)) = 0 := by
+    calc
+      _ = (t : ZMod (2*L)) * ((L : ZMod (2*L)) * 2) := by ring
+      _ = _ := by rw [half_mul_two, mul_zero]
+  rw [hz, zero_add]
+
+private lemma mixed_double {L : ℕ} [NeZero L] (hOdd : Odd L) {B C : ZMod L}
+    (h : mixed L B C) : mixed L (2*B) (2*C) := by
+  have hodd' : Odd (L+2) := Nat.odd_iff.mpr (by have := Nat.odd_iff.mp hOdd; omega)
+  have hcopL : (L+2).Coprime L := by
+    rw [Nat.add_comm L 2, Nat.coprime_add_self_left]
+    exact hOdd.coprime_two_left
+  let u := ZMod.unitOfCoprime (L+2) (Nat.Coprime.mul_right hodd'.coprime_two_right hcopL)
+  have hu : (u : ZMod (2*L)) = (↑(L+2) : ZMod (2*L)) := ZMod.coe_unitOfCoprime _ _
+  have hmul (x : ZMod L) : (u : ZMod (2*L)) * doubleEmbed L x = doubleEmbed L (2*x) := by
+    have hx : doubleEmbed L x = ((x.val : ℕ) : ZMod (2*L)) * 2 :=
+      (congrArg (doubleEmbed L) (ZMod.natCast_zmod_val x).symm).trans (doubleEmbed_natCast L _)
+    have hz : (L : ZMod (2*L)) * doubleEmbed L x = 0 := by
+      rw [hx]
+      calc
+        _ = (x.val : ZMod (2*L)) * ((L : ZMod (2*L))*2) := by ring
+        _ = _ := by rw [half_mul_two, mul_zero]
+    calc
+      _ = 2 * doubleEmbed L x := by rw [hu, Nat.cast_add, Nat.cast_ofNat, add_mul, hz, zero_add]
+      _ = doubleEmbed L x + doubleEmbed L x := two_mul _
+      _ = doubleEmbed L (x+x) := (map_add _ _ _).symm
+      _ = _ := congrArg (doubleEmbed L) (two_mul x).symm
+  have huC : (u : ZMod (2*L)) * (doubleEmbed L C + (L : ZMod (2*L))) =
+      doubleEmbed L (2*C) + (L : ZMod (2*L)) := by
+    rw [mul_add, hmul, hu, odd_mul_half hodd']
+  change HitsHalf (2*L) {0, doubleEmbed L (2*B), doubleEmbed L (2*C) + (L : ZMod (2*L))}
+  simpa only [Set.image_insert_eq, Set.image_singleton, add_zero, mul_zero, hmul, huC] using
+    hits_affine h u 0
+
+private lemma mixed_neg {L : ℕ} {B C : ZMod L} (h : mixed L B C) : mixed L (-B) (-C) := by
+  have hh : -(L : ZMod (2*L)) = (L : ZMod (2*L)) := neg_eq_iff_add_eq_zero.mpr (half_add_half L)
+  change HitsHalf (2*L) {0, doubleEmbed L (-B), doubleEmbed L (-C) + (L : ZMod (2*L))}
+  simpa only [Set.image_insert_eq, Set.image_singleton, Units.coe_neg_one, add_zero,
+    neg_one_mul, neg_zero, neg_add, hh, map_neg] using hits_affine h (-1) 0
+
+private lemma mixed_impossible {L : ℕ} [NeZero L] [NeZero (2*L)] (hOdd : Odd L)
+    {B C : ZMod L} (hB : B ≠ 0) (hC : C ≠ 0) (hBC : B ≠ C) (h : mixed L B C) : False := by
+  have hOddMod := Nat.odd_iff.mp hOdd
+  have hunit : IsUnit (2 : ZMod L) :=
+    (ZMod.isUnit_iff_coprime 2 L).mpr hOdd.coprime_two_left
+  have bound (n : ℕ) :
+      ∀ b c : ZMod L, b ≠ 0 → c ≠ 0 → b ≠ c → mixed L b c →
+      2*b.val < L → b.val+n < L := by
+    induction n with
+    | zero =>
+      intro b c hb hc hbc hm hlo
+      omega
+    | succ n ih =>
+      intro b c hb hc hbc hm hlo
+      have hcb := (mixed_order hc hm).1 hlo
+      have hcb' : c.val < b.val := by
+        have hne : c.val ≠ b.val := fun he => hbc (ZMod.val_injective L he.symm)
+        omega
+      have hcblo : c.val+c.val < L := by omega
+      have hdb : (2*b).val = 2*b.val := by
+        rw [two_mul, ZMod.val_add_of_lt (by omega)]
+        omega
+      have hdc : (2*c).val = 2*c.val := by
+        rw [two_mul, ZMod.val_add_of_lt hcblo]
+        omega
+      have hb2 : 2*b ≠ 0 := by
+        intro he
+        exact hb (hunit.mul_right_injective (by simpa only [mul_zero] using he))
+      have hc2 : 2*c ≠ 0 := by
+        intro he
+        exact hc (hunit.mul_right_injective (by simpa only [mul_zero] using he))
+      have hbc2 : 2*b ≠ 2*c := fun he => hbc (hunit.mul_right_injective he)
+      have hm2 := mixed_double hOdd hm
+      have hlo2 : 2*(2*b).val < L := by
+        by_contra! hnot
+        have hhigh : L < 2*(2*b).val := by omega
+        have hrev := (mixed_order hc2 hm2).2 hhigh
+        omega
+      have hrec := ih (2*b) (2*c) hb2 hc2 hbc2 hm2 hlo2
+      have hbpos : 0 < b.val := Nat.pos_of_ne_zero fun he => hb ((ZMod.val_eq_zero _).mp he)
+      omega
+  by_cases hlo : 2*B.val < L
+  · have := bound L B C hB hC hBC h hlo
+    omega
+  · have hBval := B.val_lt
+    have hnegval : (-B).val = L-B.val := by rw [ZMod.neg_val, if_neg hB]
+    have hB' : -B ≠ 0 := neg_ne_zero.mpr hB
+    have hC' : -C ≠ 0 := neg_ne_zero.mpr hC
+    have hBC' : -B ≠ -C := fun he => hBC (neg_injective he)
+    have := bound L (-B) (-C) hB' hC' hBC' (mixed_neg h) (by omega)
+    omega
+
+/-- If the half modulus is odd, a normalized mixed-parity hitting triple
+with two distinct even sites must have its odd site antipodal to one of them. -/
+theorem odd_half_mixed_forces_antipodes {L : ℕ} (hOdd : Odd L)
+    {b c : ZMod (2*L)} (hb0 : b ≠ 0) (hb : b.val%2 = 0) (hc : c.val%2 = 1)
+    (h : HitsHalf (2*L) {0,b,c}) :
+    c = (L : ZMod (2*L)) ∨ c = b + (L : ZMod (2*L)) := by
+  have hOddMod := Nat.odd_iff.mp hOdd
+  let _ : NeZero L := ⟨by omega⟩
+  let _ : NeZero (2*L) := ⟨by omega⟩
+  have hadj : (c+(L : ZMod (2*L))).val%2 = 0 := by
+    rw [half_shift_val]
+    split_ifs <;> omega
+  obtain ⟨B, hB⟩ := even_in_doubleEmbed hb
+  obtain ⟨C, hC⟩ := even_in_doubleEmbed hadj
+  have hc' : c = doubleEmbed L C + (L : ZMod (2*L)) := by
+    rw [hC, add_assoc, half_add_half, add_zero]
+  by_contra! hn
+  have hB0 : B ≠ 0 := by
+    intro he
+    apply hb0
+    rw [← hB, he, map_zero]
+  have hC0 : C ≠ 0 := by
+    intro he
+    apply hn.1
+    rw [hc', he, map_zero, zero_add]
+  have hBC : B ≠ C := by
+    intro he
+    apply hn.2
+    rw [hc', ← he, hB]
+  have hm : mixed L B C := by
+    change HitsHalf (2*L) {0, doubleEmbed L B, doubleEmbed L C + (L : ZMod (2*L))}
+    rwa [hB, ← hc']
+  exact mixed_impossible hOdd hB0 hC0 hBC hm
+
+private lemma mixed_pivot_general {L : ℕ} (hL : 0 < L)
+    {a b c : ZMod (2*L)} (hba : b ≠ a) (hab : b.val%2 = a.val%2)
+    (hac : c.val%2 ≠ a.val%2) (h : HitsHalf (2*L) {a,b,c}) :
+    b = a + (L : ZMod (2*L)) ∨ c = a + (L : ZMod (2*L)) ∨ c = b + (L : ZMod (2*L)) := by
+  rcases Nat.even_or_odd L with hEven | hOdd
+  · exact Or.inl (mixed_pivot hL hEven hab hac h)
+  · let _ : NeZero (2*L) := ⟨by omega⟩
+    have hshift : HitsHalf (2*L) {0,b-a,c-a} := by
+      simpa only [Set.image_insert_eq, Set.image_singleton, Units.val_one, one_mul,
+        add_neg_cancel, sub_eq_add_neg] using hits_affine h 1 (-a)
+    have hbe := (sub_parity_eq_zero a b).mpr hab
+    have hco : (c-a).val%2 = 1 := by
+      have hn : (c-a).val%2 ≠ 0 := fun he => hac ((sub_parity_eq_zero a c).mp he)
+      omega
+    rcases odd_half_mixed_forces_antipodes hOdd (sub_ne_zero.mpr hba) hbe hco hshift with he | he
+    · refine Or.inr (Or.inl ?_)
+      calc
+        c = (c-a)+a := by ring
+        _ = a + (L : ZMod (2*L)) := by rw [he]; ring
+    · refine Or.inr (Or.inr ?_)
+      calc
+        c = (c-a)+a := by ring
+        _ = b + (L : ZMod (2*L)) := by rw [he]; ring
+
+private lemma not_opposite_symm {L : ℕ} {a b : ZMod (2*L)}
+    (h : b ≠ a + (L : ZMod (2*L))) : a ≠ b + (L : ZMod (2*L)) := by
+  intro he
+  apply h
+  rw [he, add_assoc, half_add_half, add_zero]
+
+private lemma parity_of_no_antipodes {L : ℕ} (hL : 0 < L) {a b c : ZMod (2*L)}
+    (hab : a ≠ b) (hac : a ≠ c) (hbc : b ≠ c) (h : HitsHalf (2*L) {a,b,c})
+    (hB : b ≠ a + (L : ZMod (2*L))) (hC : c ≠ a + (L : ZMod (2*L)))
+    (hBC : c ≠ b + (L : ZMod (2*L))) :
+    b.val%2 = a.val%2 ∧ c.val%2 = a.val%2 := by
+  by_cases hb : b.val%2 = a.val%2
+  · refine ⟨hb, ?_⟩
+    by_contra hc
+    rcases mixed_pivot_general hL hab.symm hb hc h with he | he | he
+    · exact hB he
+    · exact hC he
+    · exact hBC he
+  · exfalso
+    by_cases hc : c.val%2 = a.val%2
+    · have hs : HitsHalf (2*L) {a,c,b} := by rwa [Set.pair_comm c b]
+      rcases mixed_pivot_general hL hac.symm hc hb hs with he | he | he
+      · exact hC he
+      · exact hB he
+      · exact not_opposite_symm hBC he
+    · have hcb : c.val%2 = b.val%2 := by omega
+      have hs : HitsHalf (2*L) {b,c,a} := by
+        have he : ({b,c,a} : Set (ZMod (2*L))) = {a,b,c} := by
+          ext x
+          simp only [Set.mem_insert_iff, Set.mem_singleton_iff, or_left_comm, or_comm]
+        rwa [he]
+      rcases mixed_pivot_general hL hbc.symm hcb (Ne.symm hb) hs with he | he | he
+      · exact hBC he
+      · exact not_opposite_symm hB he
+      · exact not_opposite_symm hC he
+
+private lemma doubleEmbed_twice (L x : ℕ) :
+    doubleEmbed L (x : ZMod L) = (↑(2*x) : ZMod (2*L)) := by
+  calc
+    _ = (x : ZMod (2*L)) * 2 := doubleEmbed_natCast L x
+    _ = _ := by rw [Nat.cast_mul, Nat.cast_ofNat]; exact mul_comm _ _
+
+private lemma normalized_eq_spaced (N : ℕ) :
+    0 < N → ∀ (b c : ZMod N), b ≠ 0 → c ≠ 0 → b ≠ c → HitsHalf N {0,b,c} →
+      (Even N → b ≠ (↑(N/2) : ZMod N) ∧ c ≠ (↑(N/2) : ZMod N) ∧
+        c ≠ b + (↑(N/2) : ZMod N)) →
+      ∃ t : ℕ, 0 < t ∧ N = 3*t ∧
+        ({0,b,c} : Set (ZMod N)) = {0,(t : ZMod N),(↑(2*t) : ZMod N)} := by
+  induction N using Nat.strong_induction_on with
+  | h N ih =>
+    intro hN b c hb hc hbc hHit hNo
+    rcases Nat.even_or_odd N with hEven | hOdd
+    · obtain ⟨L, hL'⟩ := hEven
+      have hN' : N = 2*L := by omega
+      clear hL'
+      subst N
+      have hL : 0 < L := by omega
+      have hEven' : Even (2*L) := ⟨L, by omega⟩
+      have hdiv : (2*L)/2=L := by omega
+      obtain ⟨hB, hC, hBC⟩ := hNo hEven'
+      rw [hdiv] at hB hC hBC
+      let _ : NeZero (2*L) := ⟨by omega⟩
+      let _ : NeZero L := ⟨by omega⟩
+      have hParity := parity_of_no_antipodes hL hb.symm hc.symm hbc hHit
+        (by simpa only [zero_add] using hB) (by simpa only [zero_add] using hC) hBC
+      rw [ZMod.val_zero] at hParity
+      obtain ⟨B, hLiftB⟩ := even_in_doubleEmbed hParity.1
+      obtain ⟨C, hLiftC⟩ := even_in_doubleEmbed hParity.2
+      have hB0 : B ≠ 0 := by
+        intro he
+        exact hb (hLiftB.symm.trans (by rw [he, map_zero]))
+      have hC0 : C ≠ 0 := by
+        intro he
+        exact hc (hLiftC.symm.trans (by rw [he, map_zero]))
+      have hBC0 : B ≠ C := by
+        intro he
+        exact hbc (hLiftB.symm.trans ((congrArg (doubleEmbed L) he).trans hLiftC))
+      have hLift : HitsHalf (2*L) (doubleEmbed L '' ({0,B,C} : Set (ZMod L))) := by
+        rwa [Set.image_insert_eq, Set.image_insert_eq, Set.image_singleton, map_zero, hLiftB, hLiftC]
+      have hSmall := hits_half_descends hL hLift
+      have hSmallNo (hLEven : Even L) : B ≠ (↑(L/2) : ZMod L) ∧ C ≠ (↑(L/2) : ZMod L) ∧
+          C ≠ B + (↑(L/2) : ZMod L) := by
+        have hMod := Nat.even_iff.mp hLEven
+        have hd : doubleEmbed L (↑(L/2) : ZMod L) = (L : ZMod (2*L)) := by
+          rw [doubleEmbed_twice, show 2*(L/2)=L by omega]
+        refine ⟨?_, ?_, ?_⟩
+        · intro he
+          apply hB
+          rw [← hLiftB, he, hd]
+        · intro he
+          apply hC
+          rw [← hLiftC, he, hd]
+        · intro he
+          apply hBC
+          rw [← hLiftC, he, map_add, hLiftB, hd]
+      obtain ⟨t, ht, hLt, hEq⟩ := ih L (by omega) hL B C hB0 hC0 hBC0 hSmall hSmallNo
+      have hImage := congrArg (fun S : Set (ZMod L) => doubleEmbed L '' S) hEq
+      refine ⟨2*t, by omega, by omega, ?_⟩
+      simpa only [Set.image_insert_eq, Set.image_singleton, map_zero, hLiftB, hLiftC,
+        doubleEmbed_twice] using hImage
+    · simpa only [zero_add] using odd_triple_equally_spaced hOdd hb.symm hc.symm hbc hHit
+
+private lemma antipodal_pair_hits (L : ℕ) (hL : 0 < L) (a : ZMod (2*L)) :
+    HitsHalf (2*L) {a,a+(L : ZMod (2*L))} := by
+  let _ : NeZero (2*L) := ⟨by omega⟩
+  intro u c
+  let p := (a-c) * (↑(u⁻¹) : ZMod (2*L))
+  have hp : p.val < 2*L := p.val_lt
+  have hstep : c + (p.val : ZMod (2*L)) * (u : ZMod (2*L)) = a := by
+    rw [ZMod.natCast_zmod_val]
+    dsimp only [p]
+    rw [mul_assoc, u.inv_mul, mul_one]
+    ring
+  by_cases hlt : p.val < L
+  · exact ⟨p.val, by omega, Set.mem_insert_iff.mpr (Or.inl hstep)⟩
+  · have hu := ZMod.natCast_zmod_val (u : ZMod (2*L))
+    have hc : (u : ZMod (2*L)).val.Coprime (2*L) :=
+      (ZMod.isUnit_iff_coprime _ _).mp (hu.symm ▸ u.isUnit)
+    have ho : Odd (u : ZMod (2*L)).val :=
+      Nat.coprime_two_right.mp (hc.coprime_dvd_right (dvd_mul_right 2 L))
+    have hmul : (L : ZMod (2*L)) * (u : ZMod (2*L)) = (L : ZMod (2*L)) := by
+      calc
+        _ = (u : ZMod (2*L)) * (L : ZMod (2*L)) := mul_comm _ _
+        _ = ((u : ZMod (2*L)).val : ZMod (2*L)) * (L : ZMod (2*L)) :=
+          congrArg (fun x : ZMod (2*L) => x * (L : ZMod (2*L))) hu.symm
+        _ = _ := odd_mul_half ho
+    let i := p.val-L
+    have hi : (p.val : ZMod (2*L)) = (i : ZMod (2*L))+(L : ZMod (2*L)) := by
+      rw [← Nat.cast_add, show i+L=p.val by dsimp [i]; omega]
+    rw [hi, add_mul, hmul, ← add_assoc] at hstep
+    have hlast : c + (i : ZMod (2*L)) * (u : ZMod (2*L)) = a + (L : ZMod (2*L)) := by
+      calc
+        _ = (c + (i : ZMod (2*L)) * (u : ZMod (2*L))) +
+            ((L : ZMod (2*L)) + (L : ZMod (2*L))) := by rw [half_add_half, add_zero]
+        _ = _ := by rw [← add_assoc, hstep]
+    exact ⟨i, by dsimp [i]; omega, Set.mem_insert_iff.mpr (Or.inr hlast)⟩
+
+private lemma hitsHalf_mono {N : ℕ} {S T : Set (ZMod N)} (h : HitsHalf N S) (hs : S ⊆ T) :
+    HitsHalf N T := by
+  intro u a
+  obtain ⟨i, hi, hm⟩ := h u a
+  exact ⟨i, hi, hs hm⟩
+
+/-- A three-point set on a finite cyclic group meets every invertible-step
+progression of half the modulus exactly when it is equally spaced or
+the modulus is even and it contains an antipodal pair. -/
+theorem triple_hits_iff {N : ℕ} (hN : 0 < N) {a b c : ZMod N}
+    (hab : a ≠ b) (hac : a ≠ c) (hbc : b ≠ c) :
+    HitsHalf N {a,b,c} ↔
+      (Even N ∧ (b = a + (↑(N/2) : ZMod N) ∨ c = a + (↑(N/2) : ZMod N) ∨
+        c = b + (↑(N/2) : ZMod N))) ∨
+      (∃ t : ℕ, 0 < t ∧ N = 3*t ∧
+        ({a,b,c} : Set (ZMod N)) = {a,a+(t : ZMod N),a+(↑(2*t) : ZMod N)}) := by
+  constructor
+  · intro h
+    by_cases hOpp : Even N ∧ (b = a + (↑(N/2) : ZMod N) ∨ c = a + (↑(N/2) : ZMod N) ∨
+        c = b + (↑(N/2) : ZMod N))
+    · exact Or.inl hOpp
+    · right
+      have hshift : HitsHalf N {0,b-a,c-a} := by
+        simpa only [Set.image_insert_eq, Set.image_singleton, Units.val_one, one_mul,
+          add_neg_cancel, sub_eq_add_neg] using hits_affine h 1 (-a)
+      have hne : b-a ≠ c-a := by
+        intro he
+        exact hbc (by simpa only [sub_add_cancel] using congrArg (fun x : ZMod N => x+a) he)
+      have hNo (hE : Even N) :
+          b-a ≠ (↑(N/2) : ZMod N) ∧ c-a ≠ (↑(N/2) : ZMod N) ∧
+          c-a ≠ b-a + (↑(N/2) : ZMod N) := by
+        refine ⟨?_, ?_, ?_⟩
+        · intro he
+          apply hOpp ⟨hE, Or.inl ?_⟩
+          calc
+            b = (b-a)+a := by ring
+            _ = _ := by rw [he]; ring
+        · intro he
+          apply hOpp ⟨hE, Or.inr (Or.inl ?_)⟩
+          calc
+            c = (c-a)+a := by ring
+            _ = _ := by rw [he]; ring
+        · intro he
+          apply hOpp ⟨hE, Or.inr (Or.inr ?_)⟩
+          calc
+            c = (c-a)+a := by ring
+            _ = _ := by rw [he]; ring
+      obtain ⟨t, ht, he, hSet⟩ :=
+        normalized_eq_spaced N hN _ _ (sub_ne_zero.mpr hab.symm) (sub_ne_zero.mpr hac.symm)
+          hne hshift hNo
+      have himage := congrArg (fun S : Set (ZMod N) => (fun x : ZMod N => x+a) '' S) hSet
+      have ht1 : (t : ZMod N)+a = a+(t : ZMod N) := add_comm _ _
+      have ht2 : (↑(2*t) : ZMod N)+a = a+(↑(2*t) : ZMod N) := add_comm _ _
+      exact ⟨t, ht, he, by simpa only [Set.image_insert_eq, Set.image_singleton, zero_add,
+        sub_add_cancel, ht1, ht2] using himage⟩
+  · rintro (⟨hEven, hOpp⟩ | ⟨t, ht, hSize, hEq⟩)
+    · obtain ⟨L, hSize⟩ := hEven
+      have hSize' : N=2*L := by omega
+      clear hSize
+      subst N
+      have hL : 0 < L := by omega
+      rw [show (2*L)/2=L by omega] at hOpp
+      rcases hOpp with hB | hC | hBC
+      · apply hitsHalf_mono (antipodal_pair_hits L hL a)
+        intro x hx
+        simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hx ⊢
+        exact hx.elim Or.inl (fun he => Or.inr (Or.inl (he.trans hB.symm)))
+      · apply hitsHalf_mono (antipodal_pair_hits L hL a)
+        intro x hx
+        simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hx ⊢
+        exact hx.elim Or.inl (fun he => Or.inr (Or.inr (he.trans hC.symm)))
+      · apply hitsHalf_mono (antipodal_pair_hits L hL b)
+        intro x hx
+        simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hx ⊢
+        exact Or.inr (hx.imp_right (fun he => he.trans hBC.symm))
+    · subst N
+      rw [hEq]
+      exact (equally_spaced_hits_iff t ((3*t)/2) ht a).mpr (by omega)
+
 #print axioms odd_triple_equally_spaced
 #print axioms equally_spaced_hits_iff
 #print axioms odd_triple_hits_iff
 #print axioms even_half_mixed_forces_antipodes
 #print axioms uniform_parity_or_antipodes
 #print axioms hits_half_descends
+#print axioms odd_half_mixed_forces_antipodes
+#print axioms normalized_eq_spaced
+#print axioms triple_hits_iff
 
 end Erdos142OddSemicircle
