@@ -1,4 +1,5 @@
 import Mathlib.Data.ZMod.Basic
+import Mathlib.Data.Finset.Card
 import Mathlib.Tactic.Ring
 
 /-!
@@ -1088,11 +1089,15 @@ theorem hitsProper_odd_half_iff {N : ℕ} (hN : 3 ≤ N) (hOdd : Odd N)
 def BothParities (L : ℕ) (H : Set (ZMod (2*L))) : Prop :=
   (∃ x ∈ H, x.val%2 = 0) ∧ (∃ x ∈ H, x.val%2 = 1)
 
-private lemma add_even_preserves_parity {L : ℕ} [NeZero (2*L)] (a : ZMod (2*L))
-    {d : ℕ} (hd : d%2 = 0) : (a + (d : ZMod (2*L))).val%2 = a.val%2 := by
+private lemma add_nat_parity {L : ℕ} [NeZero (2*L)] (a : ZMod (2*L)) (d : ℕ) :
+    (a + (d : ZMod (2*L))).val%2 = (a.val+d)%2 := by
   have hcast : a + (d : ZMod (2*L)) = (↑(a.val+d) : ZMod (2*L)) := by
     rw [Nat.cast_add, ZMod.natCast_zmod_val]
   rw [hcast, ZMod.val_natCast, Nat.mod_mod_of_dvd _ (dvd_mul_right 2 L)]
+
+private lemma add_even_preserves_parity {L : ℕ} [NeZero (2*L)] (a : ZMod (2*L))
+    {d : ℕ} (hd : d%2 = 0) : (a + (d : ZMod (2*L))).val%2 = a.val%2 := by
+  rw [add_nat_parity]
   omega
 
 private lemma step_two_order {L : ℕ} (hL : 2 ≤ L) :
@@ -1222,6 +1227,195 @@ theorem odd_triple_hitsProper_iff {N : ℕ} (hN : 3 ≤ N) (hOdd : Odd N)
         ({a,b,c} : Set (ZMod N)) = {a,a+(t : ZMod N),a+(↑(2*t) : ZMod N)} :=
   (hitsProper_odd_half_iff hN hOdd _).trans (odd_triple_hits_iff hOdd hab hac hbc)
 
+/-! ## Minimum size at half length -/
+
+private lemma pair_gap_bounds {N : ℕ} [NeZero N] {x : ZMod N}
+    (h : HitsHalf N {0,x}) : x.val ≤ N/2 ∧ N-x.val ≤ N/2 := by
+  have exclude (t : ℕ) (ht : t < N) (h0 : t ≠ 0) (hx : t ≠ x.val) :
+      (t : ZMod N) ∉ ({0,x} : Set (ZMod N)) := by
+    intro hm
+    have hv : (t : ZMod N).val = t := ZMod.val_natCast_of_lt ht
+    simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hm
+    rcases hm with hm | hm
+    · have he := congrArg (fun q : ZMod N => q.val) hm
+      rw [hv, ZMod.val_zero] at he
+      exact h0 he
+    · have he := congrArg (fun q : ZMod N => q.val) hm
+      rw [hv] at he
+      exact hx he
+  have hx := x.val_lt
+  have h₁ := gap_le_half (lo := 0) (hi := x.val) h
+    (fun t ht ht' => exclude t (by omega) (by omega) (by omega))
+  have h₂ := gap_le_half (lo := x.val) (hi := N) h
+    (fun t ht ht' => exclude t ht' (by omega) (by omega))
+  exact ⟨by omega, h₂⟩
+
+/-- Two sites can hit every half-length unit-step progression only at even
+modulus, and then the sites must be antipodal. -/
+theorem half_hitting_pair_is_antipodal {N : ℕ} (hN : 0 < N) {a b : ZMod N}
+    (h : HitsHalf N {a,b}) : Even N ∧ b = a + (↑(N/2) : ZMod N) := by
+  let _ : NeZero N := ⟨hN.ne'⟩
+  have hshift : HitsHalf N {0,b-a} := by
+    simpa only [Set.image_insert_eq, Set.image_singleton, Units.val_one, one_mul,
+      add_neg_cancel, sub_eq_add_neg] using hits_affine h 1 (-a)
+  obtain ⟨h₁,h₂⟩ := pair_gap_bounds hshift
+  have hv := (b-a).val_lt
+  have hEven : Even N := Nat.even_iff.mpr (by omega)
+  have he : b-a = (↑(N/2) : ZMod N) :=
+    ZMod.val_injective N ((show (b-a).val=N/2 by omega).trans
+      (ZMod.val_natCast_of_lt (by omega)).symm)
+  refine ⟨hEven, ?_⟩
+  calc
+    b = (b-a)+a := by ring
+    _ = _ := by rw [he]; ring
+
+/-- A pair hits every proper half-length progression at even modulus
+exactly when it is antipodal and the half modulus is odd. -/
+theorem proper_half_pair_iff {L : ℕ} (hL : 2 ≤ L) (a b : ZMod (2*L)) :
+    HitsProper (2*L) L {a,b} ↔
+      b = a+(L : ZMod (2*L)) ∧ Odd L := by
+  let _ : NeZero (2*L) := ⟨by omega⟩
+  rw [hitsProper_even_half_iff hL]
+  constructor
+  · rintro ⟨h,hP⟩
+    have he := (half_hitting_pair_is_antipodal (by omega) h).2
+    rw [show (2*L)/2=L by omega] at he
+    refine ⟨he, ?_⟩
+    by_contra hn
+    have hMod : L%2=0 := by
+      have hne : L%2 ≠ 1 := fun he => hn (Nat.odd_iff.mpr he)
+      omega
+    have hsame : b.val%2=a.val%2 := by rw [he, add_even_preserves_parity a hMod]
+    have hAll (x : ZMod (2*L)) (hx : x ∈ ({a,b} : Set _)) : x.val%2=a.val%2 := by
+      simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hx
+      rcases hx with rfl | rfl
+      · rfl
+      · exact hsame
+    obtain ⟨⟨x,hx,hx0⟩,⟨y,hy,hy1⟩⟩ := hP
+    have hx' := hAll x hx
+    have hy' := hAll y hy
+    omega
+  · rintro ⟨he,hOdd⟩
+    have hPart := Nat.odd_iff.mp hOdd
+    have hsum : b.val%2=(a.val+L)%2 := by rw [he, add_nat_parity]
+    refine ⟨?_, ?_⟩
+    · rw [he]
+      exact antipodal_pair_hits L (by omega) a
+    · by_cases ha : a.val%2=0
+      · exact ⟨⟨a,by simp,ha⟩,⟨b,by simp,by omega⟩⟩
+      · exact ⟨⟨b,by simp,by omega⟩,⟨a,by simp,by omega⟩⟩
+
+/-- Minimum number of sites for proper half-length progressions in even modulus. -/
+def evenMinimum (L : ℕ) : ℕ := if L%2=1 then 2 else 3
+
+theorem evenMinimum_exact {L : ℕ} (hL : 2 ≤ L) :
+    (∀ H : Finset (ZMod (2*L)), HitsProper (2*L) L (H : Set _) → evenMinimum L ≤ H.card) ∧
+    (∃ H : Finset (ZMod (2*L)), HitsProper (2*L) L (H : Set _) ∧ H.card = evenMinimum L) := by
+  let _ : NeZero (2*L) := ⟨by omega⟩
+  classical
+  constructor
+  · intro H h
+    obtain ⟨⟨x,hx,hx0⟩,⟨y,hy,hy1⟩⟩ := hits_step_two_meets_parities hL h
+    have hxy : x ≠ y := by
+      intro he
+      rw [he] at hx0
+      omega
+    have hTwo : 2 ≤ H.card := Finset.one_lt_card.mpr ⟨x,hx,y,hy,hxy⟩
+    by_cases hm : L%2=1
+    · simpa only [evenMinimum, if_pos hm] using hTwo
+    · rw [evenMinimum, if_neg hm]
+      by_contra! hf
+      obtain ⟨a,b,_,hEq⟩ := Finset.card_eq_two.mp (show H.card=2 by omega)
+      have hp : HitsProper (2*L) L {a,b} := by simpa [hEq] using h
+      exact hm (Nat.odd_iff.mp ((proper_half_pair_iff hL a b).mp hp).2)
+  · let z : ZMod (2*L) := L
+    have hz : z.val=L := ZMod.val_natCast_of_lt (by omega)
+    have hOne : (1 : ZMod (2*L)).val=1 := ZMod.val_one'' (by omega)
+    have h0z : (0 : ZMod (2*L)) ≠ z := by
+      intro he
+      have hh := congrArg (fun x : ZMod (2*L) => x.val) he
+      rw [ZMod.val_zero, hz] at hh
+      omega
+    have hz1 : z ≠ 1 := by
+      intro he
+      have hh := congrArg (fun x : ZMod (2*L) => x.val) he
+      rw [hz, hOne] at hh
+      omega
+    have h01 : (0 : ZMod (2*L)) ≠ 1 := by
+      intro he
+      have hh := congrArg (fun x : ZMod (2*L) => x.val) he
+      rw [ZMod.val_zero, hOne] at hh
+      omega
+    have hop : z = (0 : ZMod (2*L)) + (L : ZMod (2*L)) := by
+      rw [zero_add]
+    by_cases hm : L%2=1
+    · have hit := (proper_half_pair_iff hL 0 z).mpr ⟨hop,Nat.odd_iff.mpr hm⟩
+      refine ⟨{0,z}, by simpa using hit, ?_⟩
+      simp [evenMinimum, hm, h0z]
+    · have hp : BothParities L ({0,z,1} : Set (ZMod (2*L))) := by
+        refine ⟨⟨0,by simp,by rw [ZMod.val_zero,Nat.zero_mod]⟩,⟨1,by simp,?_⟩⟩
+        rw [hOne]
+      have hit := (even_triple_hitsProper_iff hL h0z h01 hz1).mpr ⟨Or.inl hop,hp⟩
+      refine ⟨{0,z,1}, by simpa using hit, ?_⟩
+      simp [evenMinimum, hm, h0z, hz1, h01]
+
+/-- An odd modulus needs at least three sites, and at least four when
+it is not divisible by three. -/
+theorem oddMinimum_lower {N : ℕ} (hN : 3 ≤ N) (hOdd : Odd N)
+    {H : Finset (ZMod N)} (h : HitsProper N (N/2) (H : Set _)) :
+    3 ≤ H.card ∧ (¬ 3 ∣ N → 4 ≤ H.card) := by
+  classical
+  have hUnit := (hitsProper_odd_half_iff hN hOdd _).mp h
+  have hOddMod := Nat.odd_iff.mp hOdd
+  have hNoPair (a b : ZMod N) (hs : (H : Set _) ⊆ ({a,b} : Set _)) : False := by
+    have he := (half_hitting_pair_is_antipodal (by omega) (hitsHalf_mono hUnit hs)).1
+    have hEvenMod := Nat.even_iff.mp he
+    omega
+  have hThree : 3 ≤ H.card := by
+    by_contra! ht
+    by_cases hone : H.card ≤ 1
+    · obtain ⟨a, ha⟩ := Finset.card_le_one_iff_subset_singleton.mp hone
+      apply hNoPair a a
+      intro x hx
+      exact Set.mem_insert_iff.mpr (Or.inl (Finset.mem_singleton.mp (ha hx)))
+    · obtain ⟨a,b,_,hEq⟩ := Finset.card_eq_two.mp (show H.card=2 by omega)
+      apply hNoPair a b
+      simp [hEq]
+  refine ⟨hThree, ?_⟩
+  intro hn
+  by_contra! hFew
+  obtain ⟨a,b,c,hab,hac,hbc,hEq⟩ := Finset.card_eq_three.mp (show H.card=3 by omega)
+  have hHit : HitsProper N (N/2) {a,b,c} := by simpa [hEq] using h
+  obtain ⟨t,_,ht,_⟩ := (odd_triple_hitsProper_iff hN hOdd hab hac hbc).mp hHit
+  exact hn ⟨t, ht⟩
+
+/-- Three equally spaced sites attain the lower bound at every positive
+odd multiple of three. -/
+theorem oddMinimum_three_attained {N : ℕ} (hN : 3 ≤ N) (hOdd : Odd N) (h3 : 3 ∣ N) :
+    ∃ H : Finset (ZMod N), HitsProper N (N/2) (H : Set _) ∧ H.card=3 := by
+  obtain ⟨t, htN⟩ := h3
+  subst N
+  have ht : 0 < t := by omega
+  let _ : NeZero (3*t) := ⟨by omega⟩
+  classical
+  have hne {p q : ℕ} (hp : p < 3*t) (hq : q < 3*t) (hne : p ≠ q) :
+      (p : ZMod (3*t)) ≠ (q : ZMod (3*t)) := by
+    intro he
+    have hv := congrArg (fun x : ZMod (3*t) => x.val) he
+    rw [ZMod.val_natCast_of_lt hp, ZMod.val_natCast_of_lt hq] at hv
+    exact hne hv
+  have h01 : (0 : ZMod (3*t)) ≠ (t : ZMod (3*t)) := by
+    simpa only [Nat.cast_zero] using hne (p := 0) (q := t) (by omega) (by omega) (by omega)
+  have h02 : (0 : ZMod (3*t)) ≠ (↑(2*t) : ZMod (3*t)) := by
+    simpa only [Nat.cast_zero] using hne (p := 0) (q := 2*t) (by omega) (by omega) (by omega)
+  have h12 : (t : ZMod (3*t)) ≠ (↑(2*t) : ZMod (3*t)) :=
+    hne (by omega) (by omega) (by omega)
+  refine ⟨{0,(t : ZMod (3*t)),(↑(2*t) : ZMod (3*t))}, ?_, ?_⟩
+  · have hh := (equally_spaced_hits_iff t ((3*t)/2) ht 0).mpr (by omega)
+    apply (hitsProper_odd_half_iff hN hOdd _).mpr
+    simpa only [Finset.coe_insert, Finset.coe_singleton, zero_add, HitsHalf] using hh
+  · exact Finset.card_eq_three.mpr ⟨0,(t : ZMod (3*t)),(↑(2*t) : ZMod (3*t)),h01,h02,h12,rfl⟩
+
 #print axioms odd_triple_equally_spaced
 #print axioms equally_spaced_hits_iff
 #print axioms odd_triple_hits_iff
@@ -1236,5 +1430,10 @@ theorem odd_triple_hitsProper_iff {N : ℕ} (hN : 3 ≤ N) (hOdd : Odd N)
 #print axioms hitsProper_even_half_iff
 #print axioms even_triple_hitsProper_iff
 #print axioms odd_triple_hitsProper_iff
+#print axioms half_hitting_pair_is_antipodal
+#print axioms proper_half_pair_iff
+#print axioms evenMinimum_exact
+#print axioms oddMinimum_lower
+#print axioms oddMinimum_three_attained
 
 end Erdos142OddSemicircle
