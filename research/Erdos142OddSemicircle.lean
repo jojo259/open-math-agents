@@ -1,7 +1,9 @@
 import Mathlib.Data.ZMod.Basic
 import Mathlib.Data.ZMod.Units
 import Mathlib.Data.Finset.Card
+import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Algebra.GroupWithZero.Units.Fintype
+import Mathlib.Tactic.LinearCombination
 import Mathlib.Tactic.Ring
 
 /-!
@@ -1597,6 +1599,133 @@ theorem oddMinimum_four_exact {N : ℕ} (hN : 3 ≤ N) (hOdd : Odd N) (h3 : ¬ 3
       (∃ H : Finset (ZMod N), HitsProper N (N/2) (H : Set _) ∧ H.card=4) :=
   ⟨fun _ h => (oddMinimum_lower hN hOdd h).2 h3, oddMinimum_four_attained hN hOdd hd⟩
 
+/-! ## Lower bounds from simultaneous approximation -/
+
+/-- A Dirichlet pigeonhole argument puts a small nonempty set in a short
+interval after an invertible affine map. The sample size can be any P for
+which positive integers below P are coprime to the modulus. -/
+theorem affine_interval_of_small_card {N P : ℕ} (hN : 2 ≤ N)
+    (hCoprime : ∀ d : ℕ, 0 < d → d < P → d.Coprime N)
+    {H : Finset (ZMod N)} (hH : H.Nonempty) (hP : 4^(H.card-1) < P) :
+    ∃ (u : (ZMod N)ˣ) (s : ZMod N), ∀ x ∈ H,
+      ((u : ZMod N)*x+s).val ≤ 2*((N+3)/4)-2 := by
+  let _ : NeZero N := ⟨by omega⟩
+  classical
+  obtain ⟨x₀,h₀⟩ := hH
+  let R := H.erase x₀
+  let w := (N+3)/4
+  have hw : 0 < w := by dsimp [w]; omega
+  have hNw : N ≤ 4*w := by dsimp [w]; omega
+  let code (a : Fin P) (x : R) : Fin 4 :=
+    ⟨(((a.val : ZMod N)*(x.val-x₀)).val)/w, (Nat.div_lt_iff_lt_mul hw).mpr
+      ((ZMod.val_lt ((a.val : ZMod N)*(x.val-x₀))).trans_le hNw)⟩
+  have hcard : Fintype.card (R → Fin 4) = 4^(H.card-1) := by
+    rw [Fintype.card_fun, Fintype.card_fin, Fintype.card_coe]
+    change 4^(H.erase x₀).card = _
+    rw [Finset.card_erase_of_mem h₀]
+  have hNI : ¬ Function.Injective code := by
+    intro hinj
+    have hc := Fintype.card_le_of_injective code hinj
+    rw [Fintype.card_fin, hcard] at hc
+    exact hP.not_ge hc
+  obtain ⟨a,b,hab,hor⟩ : ∃ a b : Fin P, code a = code b ∧ b.val < a.val := by
+    obtain ⟨a,b,he,hn⟩ := Function.not_injective_iff.mp hNI
+    have hv : a.val ≠ b.val := fun h => hn (Fin.ext h)
+    rcases lt_or_gt_of_ne hv with ht | ht
+    · exact ⟨b,a,he.symm,ht⟩
+    · exact ⟨a,b,he,ht⟩
+  let d := a.val-b.val
+  have hd : 0 < d := by dsimp [d]; omega
+  have hdp : d < P := by
+    have ha := a.isLt
+    dsimp [d]
+    omega
+  let u := ZMod.unitOfCoprime d (hCoprime d hd hdp)
+  have hu : (u : ZMod N) = (d : ZMod N) := ZMod.coe_unitOfCoprime _ _
+  let s : ZMod N := -((u : ZMod N)*x₀) + (↑(w-1) : ZMod N)
+  refine ⟨u,s,?_⟩
+  intro x hx
+  have hfit : ∃ z : ℕ, z ≤ 2*w-2 ∧ (z : ZMod N) = (u : ZMod N)*x+s := by
+    by_cases hxx : x=x₀
+    · refine ⟨w-1,by omega,?_⟩
+      dsimp [s]
+      rw [hxx]
+      ring
+    · have hxR : x ∈ R := Finset.mem_erase.mpr ⟨hxx,hx⟩
+      let A := ((a.val : ZMod N)*(x-x₀)).val
+      let B := ((b.val : ZMod N)*(x-x₀)).val
+      let ar := A%w
+      let br := B%w
+      have hq : A/w=B/w := congrArg Fin.val (congrFun hab ⟨x,hxR⟩)
+      have hA : ar+w*(A/w)=A := Nat.mod_add_div A w
+      have hB : br+w*(B/w)=B := Nat.mod_add_div B w
+      rw [hq] at hA
+      have har : ar < w := Nat.mod_lt _ hw
+      have hbr : br < w := Nat.mod_lt _ hw
+      have hsum : A+br=B+ar := by omega
+      have hcast := congrArg (fun n : ℕ => (n : ZMod N)) hsum
+      simp only [Nat.cast_add] at hcast
+      have hca : (A : ZMod N) = (a.val : ZMod N)*(x-x₀) := ZMod.natCast_zmod_val _
+      have hcb : (B : ZMod N) = (b.val : ZMod N)*(x-x₀) := ZMod.natCast_zmod_val _
+      refine ⟨w-1-br+ar,by omega,?_⟩
+      calc
+        _ = (↑(w-1) : ZMod N)-(br : ZMod N)+(ar : ZMod N) := by
+          rw [Nat.cast_add, Nat.cast_sub (show br ≤ w-1 by omega)]
+        _ = (↑(w-1) : ZMod N)+(A : ZMod N)-(B : ZMod N) := by
+          linear_combination -hcast
+        _ = (u : ZMod N)*x+s := by
+          dsimp only [s]
+          rw [hca,hcb,hu]
+          dsimp only [d]
+          rw [Nat.cast_sub hor.le]
+          ring
+  obtain ⟨z,hz,he⟩ := hfit
+  have hw' : 2*w-2 < N := by dsimp [w]; omega
+  rw [← he, ZMod.val_natCast_of_lt (hz.trans_lt hw')]
+  exact hz
+
+/-- Every half-length hitting set has enough sites to account for the
+least prime divisor of the modulus. In particular the number of sites
+is at least logarithmic in a prime modulus. -/
+theorem minFac_le_four_pow_of_half_hits {N : ℕ} (hN : 2 ≤ N)
+    {H : Finset (ZMod N)} (h : HitsHalf N (H : Set _)) :
+    N.minFac ≤ 4^(H.card-1) := by
+  let _ : NeZero N := ⟨by omega⟩
+  have hC (d : ℕ) (hd : 0 < d) (hbelow : d < N.minFac) : d.Coprime N := by
+    apply Nat.coprime_of_dvd
+    intro q hq hqd hqN
+    have h₁ := Nat.minFac_le_of_dvd hq.two_le hqN
+    have h₂ := Nat.le_of_dvd hd hqd
+    omega
+  by_contra! hp
+  obtain ⟨j,hj,hjmem⟩ := h 1 0
+  have hH : H.Nonempty := ⟨_,hjmem⟩
+  obtain ⟨u,s,hh⟩ := affine_interval_of_small_card hN hC hH hp
+  let w := (N+3)/4
+  have hhit := hits_affine h u s
+  obtain ⟨i,hi,x,hx,he⟩ := hhit 1 (↑(2*w-1) : ZMod N)
+  have hval : (↑(2*w-1+i) : ZMod N).val = 2*w-1+i := by
+    apply ZMod.val_natCast_of_lt
+    dsimp [w]
+    omega
+  have hright : (u : ZMod N)*x+s = (↑(2*w-1+i) : ZMod N) := by
+    simpa only [Nat.cast_add,Units.val_one,mul_one] using he
+  have hf := hh x hx
+  rw [hright,hval] at hf
+  have hw : 0 < w := by dsimp [w]; omega
+  change 2*w-1+i ≤ 2*w-2 at hf
+  omega
+
+/-- In prime modulus, p itself is bounded by four to the number of
+sites minus one. This applies to hitting all proper half-length progressions. -/
+theorem prime_le_four_pow_of_proper_half_hits {p : ℕ} (hp : p.Prime)
+    {H : Finset (ZMod p)} (h : HitsProper p (p/2) (H : Set _)) :
+    p ≤ 4^(H.card-1) := by
+  let _ : NeZero p := ⟨hp.ne_zero⟩
+  have hh : HitsHalf p (H : Set _) := hitsProper_to_units h (by omega)
+  have hbound := minFac_le_four_pow_of_half_hits hp.two_le hh
+  rwa [hp.minFac_eq] at hbound
+
 #print axioms odd_triple_equally_spaced
 #print axioms equally_spaced_hits_iff
 #print axioms odd_triple_hits_iff
@@ -1619,5 +1748,8 @@ theorem oddMinimum_four_exact {N : ℕ} (hN : 3 ≤ N) (hOdd : Odd N) (h3 : ¬ 3
 #print axioms hits_dilate
 #print axioms hits_dilate_iff
 #print axioms oddMinimum_four_exact
+#print axioms affine_interval_of_small_card
+#print axioms minFac_le_four_pow_of_half_hits
+#print axioms prime_le_four_pow_of_proper_half_hits
 
 end Erdos142OddSemicircle
