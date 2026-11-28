@@ -3,8 +3,10 @@ import Mathlib.Data.ZMod.Units
 import Mathlib.Data.Finset.Card
 import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Algebra.GroupWithZero.Units.Fintype
+import Mathlib.Algebra.Field.ZMod
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Data.Nat.Log
+import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.LinearCombination
 import Mathlib.Tactic.Ring
 
@@ -1844,6 +1846,231 @@ theorem odd_proper_half_hitting_log_bounds {N : ℕ} (hN : 3 ≤ N) (hOdd : Odd 
     H.card ≤ 4 * (Nat.log 2 p + 1)
   exact ht.symm ▸ hex
 
+/-- Translates of the vectors with minimum coordinate zero give a packing
+bound for half-length progression hitting sets. -/
+theorem minFac_mul_quarter_volume_le_of_half_hits {N : ℕ} (hN : 2 ≤ N)
+    {H : Finset (ZMod N)} (h : HitsHalf N (H : Set _)) :
+    N.minFac * ((((N-1)/4)+1)^H.card - ((N-1)/4)^H.card) ≤ N^(H.card-1) := by
+  classical
+  let _ : NeZero N := ⟨by omega⟩
+  obtain ⟨i, _, hi⟩ := h 1 0
+  let b : H := ⟨_, hi⟩
+  let w := (N-1)/4
+  let P := N.minFac
+  let F := H → Fin (w+1)
+  let V : Finset F := Finset.univ.filter (fun v => ∃ x : H, v x = 0)
+  let D := ↥V
+  let B := ↥(H.erase b.val)
+  let digit (v : D) (x : H) : ℕ := (v.val x).val
+  have hbound (v : D) (x : H) : digit v x ≤ w := Nat.le_of_lt_succ (v.val x).isLt
+  have hzero (v : D) : ∃ x : H, digit v x = 0 := by
+    obtain ⟨x,hx⟩ := (Finset.mem_filter.mp v.property).2
+    exact ⟨x, congrArg Fin.val hx⟩
+  let code (a : Fin P × D) (x : B) : ZMod N :=
+    (a.1.val : ZMod N) * (x.val - b.val) +
+      (digit a.2 ⟨x.val, Finset.mem_of_mem_erase x.property⟩ : ZMod N) - (digit a.2 b : ZMod N)
+  have h2w : 2*w < N := by dsimp [w]; omega
+  have same_rel {a c : Fin P × D} (he : code a = code c) (x : H) :
+      ((a.1.val : ZMod N) - (c.1.val : ZMod N)) * (x.val-b.val) =
+        (digit c.2 x : ZMod N) - (digit a.2 x : ZMod N) +
+          (digit a.2 b : ZMod N) - (digit c.2 b : ZMod N) := by
+    by_cases hx : x.val = b.val
+    · have hx' : x = b := Subtype.ext hx
+      rw [hx']
+      ring
+    · let y : B := ⟨x.val, Finset.mem_erase.mpr ⟨hx,x.property⟩⟩
+      have hc := congrFun he y
+      change (a.1.val : ZMod N) * (x.val - b.val) +
+          (digit a.2 x : ZMod N) - (digit a.2 b : ZMod N) =
+        (c.1.val : ZMod N) * (x.val - b.val) +
+          (digit c.2 x : ZMod N) - (digit c.2 b : ZMod N) at hc
+      linear_combination hc
+  have no_lt (a c : Fin P × D) (he : code a = code c) (hlt : c.1.val < a.1.val) : False := by
+    let q := a.1.val-c.1.val
+    have hq : 0 < q := by dsimp [q]; omega
+    have hqP : q < P := (Nat.sub_le _ _).trans_lt a.1.isLt
+    have hcop : q.Coprime N := by
+      apply Nat.coprime_of_dvd
+      intro p hp hpq hpN
+      exact (Nat.minFac_le_of_dvd hp.two_le hpN).not_gt ((Nat.le_of_dvd hq hpq).trans_lt hqP)
+    let u := ZMod.unitOfCoprime q hcop
+    let s := -(u : ZMod N)*b.val - (digit a.2 b : ZMod N) +
+      (digit c.2 b : ZMod N) + (w : ZMod N)
+    have hu : (u : ZMod N) = (a.1.val : ZMod N) - (c.1.val : ZMod N) := by
+      rw [ZMod.coe_unitOfCoprime, Nat.cast_sub hlt.le]
+    have hfit (x : H) : ((u : ZMod N)*x.val+s).val ≤ 2*w := by
+      let t := w - digit a.2 x + digit c.2 x
+      have ht : t ≤ 2*w := by
+        dsimp [t]
+        have := hbound c.2 x
+        omega
+      have hcast : (t : ZMod N) = (u : ZMod N)*x.val+s := by
+        dsimp only [t,s]
+        rw [Nat.cast_add, Nat.cast_sub (hbound a.2 x), hu]
+        linear_combination -(same_rel he x)
+      rw [← hcast, ZMod.val_natCast_of_lt (ht.trans_lt h2w)]
+      exact ht
+    obtain ⟨j,hj,x,hx,hxe⟩ := hits_affine h u s 1 (↑(2*w+1) : ZMod N)
+    have heq : (u : ZMod N)*x+s = (↑(2*w+1+j) : ZMod N) := by
+      simpa only [Nat.cast_add, Units.val_one, mul_one] using hxe
+    have hbnd := hfit ⟨x,hx⟩
+    change ((u : ZMod N)*x+s).val ≤ 2*w at hbnd
+    have hjN : 2*w+1+j < N := by dsimp [w]; omega
+    rw [heq, ZMod.val_natCast_of_lt hjN] at hbnd
+    omega
+  have hinj : Function.Injective code := by
+    intro a c he
+    have hc : a.1 = c.1 := Fin.ext (by
+      rcases lt_trichotomy a.1.val c.1.val with hl | hl | hl
+      · exact (no_lt c a he.symm hl).elim
+      · exact hl
+      · exact (no_lt a c he hl).elim)
+    have hdigit (x : H) : (digit c.2 x : ZMod N) - (digit a.2 x : ZMod N) =
+        (digit c.2 b : ZMod N) - (digit a.2 b : ZMod N) := by
+      have hrel := same_rel he x
+      rw [hc, sub_self, zero_mul] at hrel
+      linear_combination -hrel
+    obtain ⟨j, ha0⟩ := hzero a.2
+    obtain ⟨k, hc0⟩ := hzero c.2
+    have hcross : digit c.2 j + digit a.2 k = 0 := by
+      apply Nat.eq_zero_of_dvd_of_lt
+      · apply (ZMod.natCast_eq_zero_iff (digit c.2 j + digit a.2 k) N).mp
+        rw [Nat.cast_add]
+        have ha' := hdigit j
+        have hc' := hdigit k
+        rw [ha0, Nat.cast_zero] at ha'
+        rw [hc0, Nat.cast_zero] at hc'
+        linear_combination ha' - hc'
+      · have ha' := hbound c.2 j
+        have hc' := hbound a.2 k
+        omega
+    have hsame (x : H) : digit c.2 x = digit a.2 x := by
+      have href := hdigit j
+      have hn : digit c.2 j = 0 := by omega
+      rw [ha0, hn, Nat.cast_zero, sub_self] at href
+      have heq : (digit c.2 x : ZMod N) = (digit a.2 x : ZMod N) := by
+        linear_combination hdigit x - href
+      have hval := congrArg ZMod.val heq
+      rwa [ZMod.val_natCast_of_lt ((hbound c.2 x).trans_lt (by omega)),
+        ZMod.val_natCast_of_lt ((hbound a.2 x).trans_lt (by omega))] at hval
+    have hD : a.2 = c.2 := Subtype.ext (funext fun x => Fin.ext (hsame x).symm)
+    exact Prod.ext hc hD
+  let succ : (H → Fin w) ↪ F :=
+    ⟨fun v x => (v x).succ, fun v z hv => funext fun x => Fin.succ_inj.mp (congrFun hv x)⟩
+  have hV : Vᶜ = (Finset.univ : Finset (H → Fin w)).map succ := by
+    ext v
+    simp only [Finset.mem_compl, V, Finset.mem_filter, Finset.mem_univ, true_and, not_exists,
+      Finset.mem_map]
+    constructor
+    · intro hv
+      exact ⟨fun x => (v x).pred (hv x), funext fun x => Fin.succ_pred (v x) (hv x)⟩
+    · rintro ⟨z,rfl⟩ x
+      exact Fin.succ_ne_zero _
+  have hVc : Vᶜ.card = w^H.card := by
+    rw [hV, Finset.card_map, Finset.card_univ, Fintype.card_fun, Fintype.card_fin, Fintype.card_coe]
+  have hVsum := Finset.card_add_card_compl V
+  rw [hVc, Fintype.card_fun, Fintype.card_fin, Fintype.card_coe] at hVsum
+  have hD : Fintype.card D = (w+1)^H.card - w^H.card := by
+    rw [Fintype.card_coe]
+    omega
+  have hh := Fintype.card_le_of_injective code hinj
+  rw [Fintype.card_prod, Fintype.card_fin, hD, Fintype.card_fun, ZMod.card,
+    Fintype.card_coe, Finset.card_erase_of_mem b.property] at hh
+  exact hh
+
+private theorem no_four_hits_half_eleven {H : Finset (ZMod 11)}
+    (hcard : H.card = 4) (h : HitsHalf 11 (H : Set _)) : False := by
+  let _ : Fact (Nat.Prime 11) := ⟨by decide⟩
+  obtain ⟨a,b,c,d,hab,_,_,_,_,_,rfl⟩ := Finset.card_eq_four.mp hcard
+  let v : (ZMod 11)ˣ := Units.mk0 (b-a) (sub_ne_zero.mpr hab.symm)
+  let u := v⁻¹
+  let g (x : ZMod 11) := (u : ZMod 11)*x - (u : ZMod 11)*a
+  have hga : g a = 0 := sub_self _
+  have hgb : g b = 1 := by
+    calc
+      g b = (u : ZMod 11)*(b-a) := by dsimp [g]; ring
+      _ = (↑(v⁻¹) : ZMod 11)*v := rfl
+      _ = 1 := v.inv_mul
+  have hn := hits_affine h u (-(u : ZMod 11)*a)
+  have hnorm : HitsHalf 11 ({0,1,g c,g d} : Set (ZMod 11)) := by
+    have he : (fun x : ZMod 11 => (u : ZMod 11)*x + (-(u : ZMod 11)*a)) = g := by
+      funext x
+      dsimp [g]
+      ring
+    rw [he] at hn
+    simpa only [Finset.coe_insert, Finset.coe_singleton, Set.image_insert_eq,
+      Set.image_singleton, hga, hgb] using hn
+  have hcert : ∀ x y : ZMod 11, ∃ step start : Fin 11,
+      step.val ≠ 0 ∧ ∀ i : Fin 5,
+        (start.val : ZMod 11)+(i.val : ZMod 11)*(step.val : ZMod 11) ∉
+          ({0,1,x,y} : Finset (ZMod 11)) := by decide
+  obtain ⟨step,start,hstep,hm⟩ := hcert (g c) (g d)
+  have hs : (step.val : ZMod 11) ≠ 0 := by
+    intro he
+    have hv := congrArg ZMod.val he
+    rw [ZMod.val_natCast_of_lt step.isLt, ZMod.val_zero] at hv
+    exact hstep hv
+  obtain ⟨i,hi,hmem⟩ := hnorm (Units.mk0 _ hs) start.val
+  apply hm ⟨i,hi⟩
+  simpa only [Units.val_mk0, Finset.mem_insert, Finset.mem_singleton, Set.mem_insert_iff,
+    Set.mem_singleton_iff] using hmem
+
+/-- At every prime modulus of size at least 11, four sites cannot hit all
+proper half-length progressions. -/
+theorem five_le_card_of_prime_proper_half_hits {p : ℕ} (hp : p.Prime) (hp11 : 11 ≤ p)
+    {H : Finset (ZMod p)} (h : HitsProper p (p/2) (H : Set _)) : 5 ≤ H.card := by
+  let _ : NeZero p := ⟨hp.ne_zero⟩
+  have hh := hitsProper_to_units h (by omega)
+  have hthree : ¬ 3 ∣ p := by
+    intro hdiv
+    rcases (Nat.dvd_prime hp).mp hdiv with h1 | h3 <;> omega
+  have h4 := (oddMinimum_lower (by omega) (hp.odd_of_ne_two (by omega)) h).2 hthree
+  by_contra! hbad
+  have hcard : H.card = 4 := by omega
+  have hp13 : 13 ≤ p := by
+    by_contra! hp13
+    interval_cases p
+    · exact no_four_hits_half_eleven hcard hh
+    · exact (by decide : ¬ Nat.Prime 12) hp
+  have hpack := minFac_mul_quarter_volume_le_of_half_hits hp.two_le hh
+  rw [hp.minFac_eq, hcard] at hpack
+  let w := (p-1)/4
+  change p * ((w+1)^4-w^4) ≤ p^3 at hpack
+  have hlarge : p^2 < (w+1)^4-w^4 := by
+    by_cases hp21 : 21 ≤ p
+    · have hw : 5 ≤ w := by dsimp [w]; omega
+      have hpw : p ≤ 5*w := by dsimp [w] at *; omega
+      have hpoly : (w+1)^4 = w^4 + (4*w+6)*w^2 + 4*w + 1 := by ring
+      calc
+        p^2 ≤ (5*w)^2 := Nat.pow_le_pow_left hpw 2
+        _ = 25*w^2 := by ring
+        _ < 26*w^2 := Nat.mul_lt_mul_of_pos_right (by decide) (pow_pos (by omega) _)
+        _ ≤ (4*w+6)*w^2 := Nat.mul_le_mul_right _ (by omega)
+        _ ≤ (w+1)^4-w^4 := by omega
+    · dsimp [w]
+      interval_cases p <;> first | decide | exact ((by decide : ¬ Nat.Prime _) hp).elim
+  have hcontra := Nat.mul_lt_mul_of_pos_left hlarge hp.pos
+  exact (not_lt_of_ge hpack) (by
+    simpa only [show p*p^2 = p^3 by ring] using hcontra)
+
+private def hittingEleven : Finset (ZMod 11) := {0,1,2,3,6}
+
+/-- The minimum at modulus eleven is exactly five. -/
+theorem proper_half_hitting_eleven_exact :
+    (∀ H : Finset (ZMod 11), HitsProper 11 5 (H : Set _) → 5 ≤ H.card) ∧
+    ∃ H : Finset (ZMod 11), HitsProper 11 5 (H : Set _) ∧ H.card = 5 := by
+  refine ⟨fun _ h => five_le_card_of_prime_proper_half_hits (by decide) (by decide) h, ?_⟩
+  have hcert : ∀ (u : (ZMod 11)ˣ) (a : ZMod 11), ∃ i : Fin 5,
+      a+(i.val : ZMod 11)*(u : ZMod 11) ∈ hittingEleven := by decide
+  have hH : HitsHalf 11 (hittingEleven : Set _) := by
+    intro u a
+    obtain ⟨i,hi⟩ := hcert u a
+    exact ⟨i.val,i.isLt,hi⟩
+  exact ⟨hittingEleven, (hitsProper_odd_half_iff (by decide) (by decide) _).mpr hH, by decide⟩
+
+#print axioms proper_half_hitting_eleven_exact
+#print axioms five_le_card_of_prime_proper_half_hits
+#print axioms minFac_mul_quarter_volume_le_of_half_hits
 #print axioms odd_proper_half_hitting_log_bounds
 #print axioms exists_finset_hits_of_card_mul_pow_lt
 #print axioms exists_proper_half_hitting_finset
