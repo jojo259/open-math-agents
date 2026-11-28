@@ -3,6 +3,8 @@ import Mathlib.Data.ZMod.Units
 import Mathlib.Data.Finset.Card
 import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Algebra.GroupWithZero.Units.Fintype
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Mathlib.Data.Nat.Log
 import Mathlib.Tactic.LinearCombination
 import Mathlib.Tactic.Ring
 
@@ -1562,10 +1564,10 @@ private lemma hittingSeven_valid : Hits 7 3 (hittingSeven : Set _) := by
   obtain ⟨i,hi⟩ := hc u a
   exact ⟨i.val,i.isLt,hi⟩
 
-private lemma oddMinimum_four_lift {m t k : ℕ} (hN : 3 ≤ m*t) (hOdd : Odd (m*t))
-    (ht : 0 < t) (hlen : t*k ≤ (m*t)/2) {B : Finset (ZMod m)} (hcard : B.card=4)
+private lemma proper_half_hitting_lift {m t k size : ℕ} (hN : 3 ≤ m*t) (hOdd : Odd (m*t))
+    (ht : 0 < t) (hlen : t*k ≤ (m*t)/2) {B : Finset (ZMod m)} (hcard : B.card = size)
     (hB : Hits m k (B : Set _)) :
-    ∃ H : Finset (ZMod (m*t)), HitsProper (m*t) ((m*t)/2) (H : Set _) ∧ H.card=4 := by
+    ∃ H : Finset (ZMod (m*t)), HitsProper (m*t) ((m*t)/2) (H : Set _) ∧ H.card = size := by
   classical
   let H := B.image (dilate m t)
   have hh := hits_dilate ht hB
@@ -1586,10 +1588,10 @@ theorem oddMinimum_four_attained {N : ℕ} (hN : 3 ≤ N) (hOdd : Odd N)
   rcases hd with hd | hd
   · obtain ⟨t,ht⟩ := hd
     subst N
-    exact oddMinimum_four_lift hN hOdd (by omega) (by omega) hittingFive_card hittingFive_valid
+    exact proper_half_hitting_lift hN hOdd (by omega) (by omega) hittingFive_card hittingFive_valid
   · obtain ⟨t,ht⟩ := hd
     subst N
-    exact oddMinimum_four_lift hN hOdd (by omega) (by omega) hittingSeven_card hittingSeven_valid
+    exact proper_half_hitting_lift hN hOdd (by omega) (by omega) hittingSeven_card hittingSeven_valid
 
 /-- Four is the exact minimum for odd multiples of five or seven that
 are not multiples of three. -/
@@ -1726,6 +1728,125 @@ theorem prime_le_four_pow_of_proper_half_hits {p : ℕ} (hp : p.Prime)
   have hbound := minFac_le_four_pow_of_half_hits hp.two_le hh
   rwa [hp.minFac_eq] at hbound
 
+/-- Counting ordered samples gives a hitting set whenever their bad subsets
+have total cardinality strictly smaller than the sample space. -/
+theorem exists_finset_hits_of_card_mul_pow_lt {α : Type*} [Fintype α] [DecidableEq α]
+    (E : Finset (Finset α)) (length samples : ℕ) (hsize : ∀ S ∈ E, S.card = length)
+    (hspace : E.card * (Fintype.card α - length)^samples < (Fintype.card α)^samples) :
+    ∃ H : Finset α, H.card ≤ samples ∧ ∀ S ∈ E, ∃ x ∈ S, x ∈ H := by
+  classical
+  let emb (S : Finset α) : (Fin samples → ↥(Sᶜ : Finset α)) ↪ (Fin samples → α) :=
+    ⟨fun f i => (f i).val, fun f g h => funext fun i => Subtype.ext (congrFun h i)⟩
+  let bad (S : Finset α) : Finset (Fin samples → α) := Finset.univ.map (emb S)
+  have hbad (S : Finset α) (hS : S ∈ E) :
+      (bad S).card ≤ (Fintype.card α - length)^samples := by
+    change (Finset.univ.map (emb S)).card ≤ _
+    rw [Finset.card_map, Finset.card_univ, Fintype.card_fun, Fintype.card_fin,
+      Fintype.card_coe, Finset.card_compl, hsize S hS]
+  have htotal : (E.biUnion bad).card < (Finset.univ : Finset (Fin samples → α)).card := by
+    rw [Finset.card_univ, Fintype.card_fun, Fintype.card_fin]
+    exact (Finset.card_biUnion_le_card_mul E bad _ hbad).trans_lt hspace
+  obtain ⟨f, _, hf⟩ := Finset.exists_mem_notMem_of_card_lt_card htotal
+  refine ⟨Finset.univ.image f, Finset.card_image_le.trans_eq (by simp), ?_⟩
+  intro S hS
+  by_contra! hmiss
+  apply hf
+  rw [Finset.mem_biUnion]
+  refine ⟨S, hS, Finset.mem_map.mpr ?_⟩
+  let g (i : Fin samples) : ↥(Sᶜ : Finset α) :=
+    ⟨f i, Finset.mem_compl.mpr (fun hi => hmiss (f i) hi
+      (Finset.mem_image_of_mem f (Finset.mem_univ i)))⟩
+  exact ⟨g, Finset.mem_univ g, rfl⟩
+
+/-- There is a logarithmic-size set meeting every proper half-length
+progression in every cyclic group of order at least two. -/
+theorem exists_proper_half_hitting_finset {N : ℕ} (hN : 2 ≤ N) :
+    ∃ H : Finset (ZMod N), H.card ≤ 4 * (Nat.log 2 N + 1) ∧
+      HitsProper N (N / 2) (H : Set (ZMod N)) := by
+  classical
+  let _ : NeZero N := ⟨by omega⟩
+  let P := (Finset.univ : Finset (ZMod N × ZMod N)).filter
+    (fun q => N / 2 ≤ addOrderOf q.2)
+  let prog (q : ZMod N × ZMod N) : Finset (ZMod N) :=
+    Finset.univ.image (fun i : Fin (N / 2) => q.1 + (i.val : ZMod N) * q.2)
+  let E := P.image prog
+  have hcard (S : Finset (ZMod N)) (hS : S ∈ E) : S.card = N / 2 := by
+    obtain ⟨q, hq, rfl⟩ := Finset.mem_image.mp hS
+    have hq' : N / 2 ≤ addOrderOf q.2 := (Finset.mem_filter.mp hq).2
+    change (Finset.univ.image _).card = _
+    rw [Finset.card_image_of_injective _ ((proper_iff_distinct _ _ _).mp hq')]
+    simp
+  have hE : E.card ≤ N^2 := by
+    calc
+      E.card ≤ P.card := Finset.card_image_le
+      _ ≤ (Finset.univ : Finset (ZMod N × ZMod N)).card := Finset.card_filter_le _ _
+      _ = N^2 := by simp [Fintype.card_prod, ZMod.card, pow_two]
+  let b := N - N / 2
+  let s := Nat.log 2 N + 1
+  have hb : 0 < b := by dsimp [b]; omega
+  have hle : 3 * b ≤ 2 * N := by dsimp [b]; omega
+  have hp := Nat.pow_le_pow_left hle 4
+  rw [mul_pow, mul_pow] at hp
+  norm_num at hp
+  have hfour : 4 * b^4 ≤ N^4 := by omega
+  have hpow := Nat.pow_le_pow_left hfour s
+  rw [mul_pow, ← pow_mul, ← pow_mul] at hpow
+  have hlog : N < 2^s := Nat.lt_pow_succ_log_self (by decide) N
+  have hsquare : N^2 < 4^s := by
+    calc
+      N^2 < (2^s)^2 := Nat.pow_lt_pow_left hlog (by decide)
+      _ = 4^s := by rw [← pow_mul, Nat.mul_comm s 2, pow_mul]; norm_num
+  have hspace : E.card * (Fintype.card (ZMod N) - N / 2)^(4*s) <
+      (Fintype.card (ZMod N))^(4*s) := by
+    rw [ZMod.card]
+    change E.card * b^(4*s) < N^(4*s)
+    exact ((Nat.mul_le_mul_right _ hE).trans_lt
+      (Nat.mul_lt_mul_of_pos_right hsquare (pow_pos hb _))).trans_le hpow
+  obtain ⟨H, hH, hhit⟩ := exists_finset_hits_of_card_mul_pow_lt E (N / 2) (4*s) hcard hspace
+  refine ⟨H, hH, ?_⟩
+  intro a d hd
+  have hpair : (a, d) ∈ P := Finset.mem_filter.mpr ⟨Finset.mem_univ _, hd⟩
+  obtain ⟨x, hx, hxH⟩ := hhit (prog (a, d)) (Finset.mem_image_of_mem prog hpair)
+  obtain ⟨i, _, rfl⟩ := Finset.mem_image.mp hx
+  exact ⟨i.val, i.isLt, hxH⟩
+
+/-- For odd moduli, the least prime factor controls both logarithmic bounds
+on the number of sites needed to hit all proper half-length progressions. -/
+theorem odd_proper_half_hitting_log_bounds {N : ℕ} (hN : 3 ≤ N) (hOdd : Odd N) :
+    (∀ H : Finset (ZMod N), HitsProper N (N / 2) (H : Set _) →
+      N.minFac ≤ 4^(H.card-1)) ∧
+    (∃ H : Finset (ZMod N), HitsProper N (N / 2) (H : Set _) ∧
+      H.card ≤ 4 * (Nat.log 2 N.minFac + 1)) := by
+  refine ⟨fun H h => minFac_le_four_pow_of_half_hits (by omega)
+    ((hitsProper_odd_half_iff hN hOdd _).mp h), ?_⟩
+  let p := N.minFac
+  have hp : p.Prime := Nat.minFac_prime (by omega)
+  let _ : NeZero p := ⟨hp.ne_zero⟩
+  obtain ⟨B, hBcard, hB⟩ := exists_proper_half_hitting_finset hp.two_le
+  have hBu : Hits p (p/2) (B : Set _) := hitsProper_to_units hB (by omega)
+  obtain ⟨t, ht⟩ := Nat.minFac_dvd N
+  have htpos : 0 < t := by
+    by_contra! h
+    have htzero : t = 0 := by omega
+    simp [htzero] at ht
+    omega
+  have hpt : t * (p/2) ≤ (p*t)/2 := by
+    apply (Nat.le_div_iff_mul_le (by decide : 0 < 2)).mpr
+    calc
+      (t * (p/2)) * 2 = (2 * (p/2)) * t := by ac_rfl
+      _ ≤ p*t := Nat.mul_le_mul_right t (by omega)
+  obtain ⟨H, hH, hcard⟩ :=
+    proper_half_hitting_lift (ht ▸ hN) (ht ▸ hOdd) htpos hpt rfl hBu
+  have hex : ∃ H : Finset (ZMod (p*t)), HitsProper (p*t) ((p*t)/2) (H : Set _) ∧
+      H.card ≤ 4 * (Nat.log 2 p + 1) :=
+    ⟨H, hH, hcard.le.trans hBcard⟩
+  change ∃ H : Finset (ZMod N), HitsProper N (N/2) (H : Set _) ∧
+    H.card ≤ 4 * (Nat.log 2 p + 1)
+  exact ht.symm ▸ hex
+
+#print axioms odd_proper_half_hitting_log_bounds
+#print axioms exists_finset_hits_of_card_mul_pow_lt
+#print axioms exists_proper_half_hitting_finset
 #print axioms odd_triple_equally_spaced
 #print axioms equally_spaced_hits_iff
 #print axioms odd_triple_hits_iff
